@@ -132,6 +132,49 @@ let boleta = Invoice::builder(id, fecha, empresa, cliente)
     .build()?;
 ```
 
+### Descuentos, cargos, cuotas y anticipos
+
+Los comprobantes permiten agregar ajustes globales y condiciones comerciales:
+
+```rust
+use greenter::{
+    AllowanceCharge, DocumentReference, PaymentInstallment, PrepaidPayment,
+};
+
+let documento = Invoice::builder(id, fecha, empresa, cliente)
+    .discount(AllowanceCharge {
+        reason_code: "00".into(),
+        amount: 10.0,
+        base_amount: 100.0,
+        factor: Some(0.10),
+    })
+    .charge(AllowanceCharge {
+        reason_code: "50".into(),
+        amount: 5.0,
+        base_amount: 100.0,
+        factor: Some(0.05),
+    })
+    .installment(PaymentInstallment {
+        amount: 113.0,
+        due_date: Some(fecha),
+        currency: None,
+    })
+    .prepaid_payment(PrepaidPayment {
+        document_id: "ANT-1".into(),
+        document_type: "02".into(),
+        amount: 20.0,
+    })
+    .reference(DocumentReference {
+        id: "OC-123".into(),
+        document_type: "8011".into(),
+    })
+    .add_item(item)
+    .build()?;
+```
+
+Los cargos, descuentos y anticipos se reflejan en `AllowanceCharge`,
+`PrepaidPayment` y `LegalMonetaryTotal`.
+
 `send()` firma el XML, lo comprime en ZIP, lo codifica en Base64, lo envía por
 SOAP y procesa el CDR de SUNAT.
 

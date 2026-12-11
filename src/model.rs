@@ -48,6 +48,34 @@ pub struct Legend {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AllowanceCharge {
+    pub reason_code: String,
+    pub amount: f64,
+    pub base_amount: f64,
+    pub factor: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaymentInstallment {
+    pub amount: f64,
+    pub due_date: Option<NaiveDate>,
+    pub currency: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrepaidPayment {
+    pub document_id: String,
+    pub document_type: String,
+    pub amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DocumentReference {
+    pub id: String,
+    pub document_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Invoice {
     pub id: String,
     pub document_type: String,
@@ -61,6 +89,11 @@ pub struct Invoice {
     pub due_date: Option<NaiveDate>,
     pub legends: Vec<Legend>,
     pub observation: Option<String>,
+    pub charges: Vec<AllowanceCharge>,
+    pub discounts: Vec<AllowanceCharge>,
+    pub installments: Vec<PaymentInstallment>,
+    pub prepaid_payments: Vec<PrepaidPayment>,
+    pub references: Vec<DocumentReference>,
 }
 
 impl Invoice {
@@ -84,6 +117,11 @@ impl Invoice {
                 due_date: None,
                 legends: vec![],
                 observation: None,
+                charges: vec![],
+                discounts: vec![],
+                installments: vec![],
+                prepaid_payments: vec![],
+                references: vec![],
             },
         }
     }
@@ -132,6 +170,26 @@ impl InvoiceBuilder {
         self.invoice.observation = Some(value.into());
         self
     }
+    pub fn charge(mut self, charge: AllowanceCharge) -> Self {
+        self.invoice.charges.push(charge);
+        self
+    }
+    pub fn discount(mut self, discount: AllowanceCharge) -> Self {
+        self.invoice.discounts.push(discount);
+        self
+    }
+    pub fn installment(mut self, installment: PaymentInstallment) -> Self {
+        self.invoice.installments.push(installment);
+        self
+    }
+    pub fn prepaid_payment(mut self, payment: PrepaidPayment) -> Self {
+        self.invoice.prepaid_payments.push(payment);
+        self
+    }
+    pub fn reference(mut self, reference: DocumentReference) -> Self {
+        self.invoice.references.push(reference);
+        self
+    }
     pub fn build(self) -> crate::error::Result<Invoice> {
         if self.invoice.items.is_empty() {
             return Err(crate::error::GreenterError::Validation(
@@ -158,6 +216,11 @@ pub struct Note {
     pub issue_time: Option<String>,
     pub legends: Vec<Legend>,
     pub observation: Option<String>,
+    pub charges: Vec<AllowanceCharge>,
+    pub discounts: Vec<AllowanceCharge>,
+    pub installments: Vec<PaymentInstallment>,
+    pub prepaid_payments: Vec<PrepaidPayment>,
+    pub references: Vec<DocumentReference>,
 }
 
 impl Note {
@@ -185,6 +248,11 @@ impl Note {
                 issue_time: None,
                 legends: vec![],
                 observation: None,
+                charges: vec![],
+                discounts: vec![],
+                installments: vec![],
+                prepaid_payments: vec![],
+                references: vec![],
             },
         }
     }
@@ -226,6 +294,26 @@ impl NoteBuilder {
     }
     pub fn observation(mut self, value: impl Into<String>) -> Self {
         self.note.observation = Some(value.into());
+        self
+    }
+    pub fn charge(mut self, charge: AllowanceCharge) -> Self {
+        self.note.charges.push(charge);
+        self
+    }
+    pub fn discount(mut self, discount: AllowanceCharge) -> Self {
+        self.note.discounts.push(discount);
+        self
+    }
+    pub fn installment(mut self, installment: PaymentInstallment) -> Self {
+        self.note.installments.push(installment);
+        self
+    }
+    pub fn prepaid_payment(mut self, payment: PrepaidPayment) -> Self {
+        self.note.prepaid_payments.push(payment);
+        self
+    }
+    pub fn reference(mut self, reference: DocumentReference) -> Self {
+        self.note.references.push(reference);
         self
     }
     pub fn build(self) -> crate::error::Result<Note> {

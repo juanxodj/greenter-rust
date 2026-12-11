@@ -1,6 +1,9 @@
 use chrono::NaiveDate;
 use greenter::cdr::parse_cdr;
-use greenter::{Client, Company, Document, Invoice, Item, Note, NoteKind};
+use greenter::{
+    AllowanceCharge, Client, Company, Document, DocumentReference, Invoice, Item, Note, NoteKind,
+    PaymentInstallment, PrepaidPayment,
+};
 
 #[test]
 fn parses_accepted_cdr() {
@@ -101,6 +104,49 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     assert!(enriched_xml.contains("<cbc:DueDate>2026-12-31</cbc:DueDate>"));
     assert!(enriched_xml.contains("LEYENDA DEMO &amp; ESPECIAL"));
     assert!(enriched_xml.contains("Observación &lt;demo&gt;"));
+
+    let commercial = Invoice::builder(
+        "F001-3",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        parties().0,
+        parties().1,
+    )
+    .discount(AllowanceCharge {
+        reason_code: "00".into(),
+        amount: 10.0,
+        base_amount: 100.0,
+        factor: Some(0.10),
+    })
+    .charge(AllowanceCharge {
+        reason_code: "50".into(),
+        amount: 5.0,
+        base_amount: 100.0,
+        factor: Some(0.05),
+    })
+    .installment(PaymentInstallment {
+        amount: 113.0,
+        due_date: Some(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap()),
+        currency: None,
+    })
+    .prepaid_payment(PrepaidPayment {
+        document_id: "ANT-1".into(),
+        document_type: "02".into(),
+        amount: 20.0,
+    })
+    .reference(DocumentReference {
+        id: "OC-123".into(),
+        document_type: "8011".into(),
+    })
+    .add_item(item())
+    .build()
+    .unwrap();
+    let commercial_xml = commercial.xml().unwrap();
+    assert!(commercial_xml.contains("<cbc:ChargeIndicator>false</cbc:ChargeIndicator>"));
+    assert!(commercial_xml.contains("<cbc:ChargeIndicator>true</cbc:ChargeIndicator>"));
+    assert!(commercial_xml.contains("<cbc:PaymentMeansID>Cuota001</cbc:PaymentMeansID>"));
+    assert!(commercial_xml.contains("<cac:PrepaidPayment>"));
+    assert!(commercial_xml.contains("<cbc:ID>OC-123</cbc:ID>"));
+    assert!(commercial_xml.contains("<cbc:AllowanceTotalAmount"));
 
     let receipt = Invoice::builder(
         "B001-1",
