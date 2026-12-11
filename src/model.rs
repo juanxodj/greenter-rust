@@ -3,8 +3,8 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{
-    CreditNoteReason, Currency, DebitNoteReason, DocumentIdType, DocumentType, OperationType,
-    PaymentMethod, TaxAffectation,
+    AllowanceChargeReason, CreditNoteReason, Currency, DebitNoteReason, DocumentIdType,
+    DocumentType, OperationType, PaymentMethod, TaxAffectation,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -96,7 +96,7 @@ pub struct Legend {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AllowanceCharge {
-    pub reason_code: String,
+    pub reason_code: AllowanceChargeReason,
     pub amount: Decimal,
     pub base_amount: Decimal,
     pub factor: Option<Decimal>,
@@ -580,6 +580,67 @@ pub struct Voided {
     pub details: Vec<VoidedDetail>,
 }
 
+/// Free-operation amounts reported in a daily summary.
+///
+/// `combined` is the legacy value reported with `InstructionID` 05.
+/// The category fields are reported with 06-09 and must not be combined
+/// with `combined`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SummaryFree {
+    #[serde(default)]
+    pub combined: Decimal,
+    #[serde(default)]
+    pub taxed: Decimal,
+    #[serde(default)]
+    pub exonerated: Decimal,
+    #[serde(default)]
+    pub unaffected: Decimal,
+    #[serde(default)]
+    pub exported: Decimal,
+    /// Referential IGV of free taxed operations (tax scheme 9996).
+    #[serde(default)]
+    pub igv: Decimal,
+}
+
+impl SummaryFree {
+    pub fn has_breakdown(&self) -> bool {
+        !self.taxed.is_zero()
+            || !self.exonerated.is_zero()
+            || !self.unaffected.is_zero()
+            || !self.exported.is_zero()
+    }
+}
+
+/// `InstructionID` code from SUNAT catalog 11.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SummaryInstruction {
+    Taxed,
+    Exonerated,
+    Unaffected,
+    Exported,
+    Free,
+    FreeTaxed,
+    FreeExonerated,
+    FreeUnaffected,
+    FreeExported,
+}
+
+impl SummaryInstruction {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Taxed => "01",
+            Self::Exonerated => "02",
+            Self::Unaffected => "03",
+            Self::Exported => "04",
+            Self::Free => "05",
+            Self::FreeTaxed => "06",
+            Self::FreeExonerated => "07",
+            Self::FreeUnaffected => "08",
+            Self::FreeExported => "09",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SummaryDetail {
     pub document_type: DocumentType,
@@ -598,26 +659,8 @@ pub struct SummaryDetail {
     pub unaffected: Decimal,
     #[serde(default)]
     pub exported: Decimal,
-    /// Legacy combined free value, reported with `InstructionID` 05.
-    /// Do not combine it with the per-category free fields below.
     #[serde(default)]
-    pub free: Decimal,
-    /// Free taxed operations, reported with `InstructionID` 06.
-    #[serde(default)]
-    pub free_taxed: Decimal,
-    /// Free exonerated operations, reported with `InstructionID` 07.
-    #[serde(default)]
-    pub free_exonerated: Decimal,
-    /// Free unaffected operations, reported with `InstructionID` 08.
-    #[serde(default)]
-    pub free_unaffected: Decimal,
-    /// Free exported operations, reported with `InstructionID` 09.
-    #[serde(default)]
-    pub free_exported: Decimal,
-    /// Referential IGV of free taxed operations (tax scheme 9996).
-    /// When omitted it is derived from `free_taxed * igv_percent / 100`.
-    #[serde(default)]
-    pub free_igv: Decimal,
+    pub free: SummaryFree,
     #[serde(default)]
     pub isc: Decimal,
     #[serde(default)]

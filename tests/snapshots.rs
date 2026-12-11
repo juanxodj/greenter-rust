@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use greenter::{
     Client, Company, CreditNoteReason, Document, Invoice, Item, Note, NoteKind, Summary,
-    SummaryDetail, TaxAffectation, Voided, VoidedDetail,
+    SummaryDetail, SummaryFree, TaxAffectation, Voided, VoidedDetail,
 };
 use rust_decimal_macros::dec;
 
@@ -119,12 +119,7 @@ fn snapshots_summary_and_voided() {
             exonerated: dec!(0),
             unaffected: dec!(0),
             exported: dec!(0),
-            free: dec!(0),
-            free_taxed: dec!(0),
-            free_exonerated: dec!(0),
-            free_unaffected: dec!(0),
-            free_exported: dec!(0),
-            free_igv: dec!(0),
+            free: SummaryFree::default(),
             isc: dec!(0),
             icbper: dec!(0),
             other_taxes: dec!(0),

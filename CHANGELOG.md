@@ -2,12 +2,18 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
-## [Unreleased]
+## [0.1.6] - 2026-12-11
 
 - Los descuentos globales `02`/`04` y cargos `49` ajustan la base imponible,
-  el IGV y los totales del comprobante.
-- `SummaryDetail` admite la desagregación de operaciones gratuitas `06`–`09`
-  y el IGV referencial `9996`; `free` conserva el código `05`.
+  el IGV y los totales del comprobante. El anticipo `04` solo reduce la base
+  IGV y el IGV, no el valor de venta ni el precio de venta.
+- Los anticipos incluyen el RUC del emisor en
+  `AdditionalDocumentReference/cac:IssuerParty`.
+- `SummaryDetail.free` usa el tipo estructurado `SummaryFree`: `combined`
+  conserva el código `05`, las categorías se reportan con `06`–`09` y `igv`
+  con el esquema `9996`. Se añadió `SummaryInstruction`.
+- `AllowanceCharge.reason_code` usa el catálogo tipado
+  `AllowanceChargeReason`.
 - El resumen diario valida total, estado, serie y referencia antes de firmar.
 
 ## [0.1.5] - 2026-12-11

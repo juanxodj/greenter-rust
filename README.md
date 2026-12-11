@@ -38,10 +38,12 @@ Las cinco guías de factura, boleta, notas y resumen diario están en
 `GREENTER_SUNAT_20_XSD_DIR` con la ruta externa `Archivos XSD/2.0`
 para validar su test contra `UBLPE-SummaryDocuments-1.0.xsd`.
 `SummaryDetail` permite pagos `01`–`05`, la desagregación `06`–`09`
-(gravadas, exoneradas, inafectas y exportación) y `free_igv` para el IGV
-referencial gratuito (tax scheme `9996`), además de referencias a
-boletas/tickets en notas, ISC, ICBPER y otros tributos. `free` conserva
-el código `05` de la guía 2018 y no debe combinarse con la desagregación.
+(gravadas, exoneradas, inafectas y exportación) y el IGV referencial
+gratuito (tax scheme `9996`), además de referencias a boletas/tickets en
+notas, ISC, ICBPER y otros tributos. `free` es un `SummaryFree` con
+`combined` (código `05` de la guía 2018), las categorías `taxed`,
+`exonerated`, `unaffected` y `exported`, y `igv`; `combined` no debe
+combinarse con la desagregación.
 La actualización de reglas de julio de 2026 programa la desactivación de
 `05` y el uso de `06`–`09` para el 01/01/2027. En BETA (11/12/2026) el
 servicio ya rechaza `05` por la regla XSL y aún no reconoce `06` en el
@@ -322,7 +324,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.1.5", features = ["xsd"] }
+greenter = { version = "0.1.6", features = ["xsd"] }
 ```
 
 ```rust
@@ -393,8 +395,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.1.5
-git push origin v0.1.5
+git tag v0.1.6
+git push origin v0.1.6
 ```
 
 El repositorio debe tener configurado el secreto

@@ -1,6 +1,6 @@
 [package]
 name = "greenter"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 description = "Electronic invoicing for SUNAT Peru"
 license = "MIT"
@@ -9,6 +9,7 @@ readme = "README.md"
 keywords = ["sunat", "peru", "electronic-invoicing", "ubl", "xml"]
 categories = ["api-bindings", "finance"]
 rust-version = "1.88"
+exclude = ["docs/", "TASK.md", ".github/"]
 
 [features]
 default = ["async"]

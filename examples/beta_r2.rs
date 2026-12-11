@@ -2,21 +2,25 @@
 //! Run only with demo credentials in the environment.
 use chrono::Utc;
 use greenter::{
-    AllowanceCharge, BillResult, Client, Company, Greenter, Invoice, Item, Summary, SummaryDetail,
-    SunatEnvironment, TaxAffectation,
+    AllowanceCharge, BillResult, Client, Company, Greenter, Invoice, Item, PrepaidPayment, Summary,
+    SummaryDetail, SummaryFree, SunatEnvironment, TaxAffectation,
 };
 use rust_decimal_macros::dec;
 use std::{env, fs, time::SystemTime};
 
-fn item() -> Item {
+fn item_for(affectation: TaxAffectation) -> Item {
     Item {
         description: "SERVICIO DE PRUEBA".into(),
         quantity: dec!(1),
         unit_code: "NIU".into(),
         unit_price: dec!(100),
-        tax_percent: dec!(18),
-        tax_code: TaxAffectation::Taxed.code().into(),
-        tax_affectation: TaxAffectation::Taxed,
+        tax_percent: if matches!(affectation, TaxAffectation::Taxed) {
+            dec!(18)
+        } else {
+            dec!(0)
+        },
+        tax_code: affectation.code().into(),
+        tax_affectation: affectation,
         product_code: None,
         gtin: None,
         sunat_code: None,
@@ -27,6 +31,10 @@ fn item() -> Item {
         icbper_amount: None,
         other_tax_amount: None,
     }
+}
+
+fn item() -> Item {
+    item_for(TaxAffectation::Taxed)
 }
 
 fn print_bill(name: &str, result: &BillResult) {
@@ -124,19 +132,111 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         print_bill("cargo global 49", &result);
     }
 
-    for (name, free_taxed, free) in [("free06", dec!(20), dec!(0)), ("free05", dec!(0), dec!(20))] {
+    if selected == "all" || selected == "mixto" {
+        let invoice = Invoice::builder(
+            format!("F001-{}", base + 2),
+            date,
+            company.clone(),
+            client.clone(),
+        )
+        .discount(AllowanceCharge {
+            reason_code: "02".into(),
+            amount: dec!(10),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.10)),
+        })
+        .charge(AllowanceCharge {
+            reason_code: "50".into(),
+            amount: dec!(5),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.05)),
+        })
+        .add_item(item())
+        .add_item(item_for(TaxAffectation::Exonerated))
+        .build()?;
+        let result = see.send(&invoice).await?;
+        print_bill("mixto gravado/exonerado", &result);
+    }
+
+    if selected == "all" || selected == "anticipo" {
+        let advance = env::var("GREENTER_BETA_ADVANCE").unwrap_or_else(|_| "F001-47025624".into());
+        let invoice = Invoice::builder(
+            format!("F001-{}", base + 3),
+            date,
+            company.clone(),
+            client.clone(),
+        )
+        .discount(AllowanceCharge {
+            reason_code: "04".into(),
+            amount: dec!(10),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.10)),
+        })
+        .prepaid_payment(PrepaidPayment {
+            document_id: advance,
+            document_type: "02".into(),
+            amount: dec!(11.80),
+        })
+        .add_item(item())
+        .build()?;
+        let result = see.send(&invoice).await?;
+        print_bill("descuento anticipo 04", &result);
+    }
+
+    let free_cases = [
+        (
+            "free05",
+            SummaryFree {
+                combined: dec!(20),
+                ..SummaryFree::default()
+            },
+        ),
+        (
+            "free06",
+            SummaryFree {
+                taxed: dec!(20),
+                ..SummaryFree::default()
+            },
+        ),
+        (
+            "free07",
+            SummaryFree {
+                exonerated: dec!(20),
+                ..SummaryFree::default()
+            },
+        ),
+        (
+            "free08",
+            SummaryFree {
+                unaffected: dec!(20),
+                ..SummaryFree::default()
+            },
+        ),
+        (
+            "free09",
+            SummaryFree {
+                exported: dec!(20),
+                ..SummaryFree::default()
+            },
+        ),
+    ];
+    for (index, (name, free)) in free_cases.into_iter().enumerate() {
         if selected != "all" && selected != name {
             continue;
         }
         let summary = Summary {
-            xml_id: format!("{}-{:04}", date.format("%Y%m%d"), base % 10_000),
+            xml_id: format!(
+                "{}-{:04}",
+                date.format("%Y%m%d"),
+                (base + index as u64) % 10_000
+            ),
             generation_date: date,
             summary_date: date,
             currency: "PEN".into(),
             company: company.clone(),
             details: vec![SummaryDetail {
                 document_type: "03".into(),
-                id: format!("B001-{}", base + 2),
+                id: format!("B001-{}", base + 20 + index as u64),
                 customer_document_type: Some("1".into()),
                 customer_document_number: Some("99999999".into()),
                 customer_name: Some("CLIENTE DEMO".into()),
@@ -149,11 +249,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 unaffected: dec!(0),
                 exported: dec!(0),
                 free,
-                free_taxed,
-                free_exonerated: dec!(0),
-                free_unaffected: dec!(0),
-                free_exported: dec!(0),
-                free_igv: dec!(0),
                 isc: dec!(0),
                 icbper: dec!(0),
                 other_taxes: dec!(0),

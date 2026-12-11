@@ -265,8 +265,13 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
 - [x] **Descuentos y cargos globales que afectan la base**: los descuentos
   `02`/`04` y cargos `49` ajustan la base y el IGV; `AllowanceTotalAmount`
   y `ChargeTotalAmount` solo recogen los ajustes que no afectan la base.
-  Validado en BETA con `F001-47025624` (descuento `02`) y
-  `F001-47025628` (cargo `49`), ambos con CDR `0`. XSD UBL 2.1 en el test.
+  El `04` se resta de la base IGV y del IGV, pero no de
+  `LineExtensionAmount` ni de `TaxInclusiveAmount`; `PayableAmount` resta
+  el anticipo pagado con IGV. Validado en BETA con `F001-47025624`
+  (descuento `02`), `F001-47025628` (cargo `49`), `F001-47026228`
+  (mixto gravado/exonerado) y `F001-47026350` (anticipo `04`), todos con
+  CDR `0`. También se emite el RUC del emisor del anticipo en
+  `AdditionalDocumentReference/cac:IssuerParty`. XSD UBL 2.1 en los tests.
 - [ ] **Resumen diario (RC) completo**: soportar montos exonerados (02), inafectos (03), de
   exportación (04) y gratuitos (05); ISC, ICBPER y otros tributos; y la
   `BillingReference` obligatoria para las notas 07/08 dentro del resumen.
@@ -276,10 +281,11 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
   `9996`, además de validaciones de total, estado, serie y referencia.
   La actualización de reglas de julio de 2026 programa la desactivación
   de `05` y el uso de `06`–`09` para el 01/01/2027. En BETA (11/12/2026)
-  el servicio rechazó `05` por la
-  regla XSL (`2256`, ticket `1797025657917`) y `06` porque su catálogo 11
-  aún no lo contiene (`2256`, ticket `1797025654508`). No marcar completo
-  hasta obtener un CDR `0` para gratuitas con el catálogo definitivo.
+  el servicio rechazó `05` por la regla XSL (ticket `1797025657917`) y
+  `06`–`09` porque su catálogo 11 aún no los contiene (tickets
+  `1797026372541`, `1797026368495`, `1797026375245` y `1797026377783`).
+  No marcar completo hasta obtener un CDR `0` para gratuitas con el
+  catálogo definitivo.
 
 ### R3 — Menores
 

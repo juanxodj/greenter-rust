@@ -416,6 +416,69 @@ impl CreditNoteReason {
     }
 }
 
+/// SUNAT catalog 53 reason code for an allowance or charge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum AllowanceChargeReason {
+    /// `01`: item-level discount.
+    ItemDiscount,
+    /// `02`: global discount that affects the taxable base.
+    GlobalDiscountBase,
+    /// `03`: global discount that does not affect the taxable base.
+    GlobalDiscount,
+    /// `04`: global advance discount that affects the taxable base.
+    GlobalDiscountAdvance,
+    /// `48`: item-level charge that does not affect the taxable base.
+    LineCharge,
+    /// `49`: global charge that affects the taxable base.
+    BaseCharge,
+    /// `50`: global charge that does not affect the taxable base.
+    OtherCharge,
+    Custom(String),
+}
+
+impl AllowanceChargeReason {
+    pub fn code(&self) -> &str {
+        match self {
+            Self::ItemDiscount => "01",
+            Self::GlobalDiscountBase => "02",
+            Self::GlobalDiscount => "03",
+            Self::GlobalDiscountAdvance => "04",
+            Self::LineCharge => "48",
+            Self::BaseCharge => "49",
+            Self::OtherCharge => "50",
+            Self::Custom(code) => code,
+        }
+    }
+}
+
+impl From<String> for AllowanceChargeReason {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "01" => Self::ItemDiscount,
+            "02" => Self::GlobalDiscountBase,
+            "03" => Self::GlobalDiscount,
+            "04" => Self::GlobalDiscountAdvance,
+            "48" => Self::LineCharge,
+            "49" => Self::BaseCharge,
+            "50" => Self::OtherCharge,
+            _ => Self::Custom(value),
+        }
+    }
+}
+
+impl From<&str> for AllowanceChargeReason {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
+    }
+}
+
+impl From<AllowanceChargeReason> for String {
+    fn from(value: AllowanceChargeReason) -> Self {
+        value.code().to_owned()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DebitNoteReason {
     Interest,
@@ -438,8 +501,9 @@ impl DebitNoteReason {
 #[cfg(test)]
 mod tests {
     use super::{
-        sunat_error_description, CreditNoteReason, Currency, DebitNoteReason, DocumentIdType,
-        DocumentType, OperationType, PaymentMethod, TaxAffectation,
+        sunat_error_description, AllowanceChargeReason, CreditNoteReason, Currency,
+        DebitNoteReason, DocumentIdType, DocumentType, OperationType, PaymentMethod,
+        TaxAffectation,
     };
 
     #[test]
@@ -462,6 +526,13 @@ mod tests {
         assert_eq!(PaymentMethod::Cash.code(), "008");
         assert_eq!(CreditNoteReason::ItemReturn.code(), "07");
         assert_eq!(DebitNoteReason::Penalty.code(), "03");
+        assert_eq!(AllowanceChargeReason::GlobalDiscountBase.code(), "02");
+        assert_eq!(AllowanceChargeReason::BaseCharge.code(), "49");
+        assert_eq!(
+            AllowanceChargeReason::from("99").code(),
+            "99",
+            "unknown codes stay available as Custom"
+        );
         assert!(sunat_error_description("1001").is_some());
         assert!(sunat_error_description("2372").is_some());
     }

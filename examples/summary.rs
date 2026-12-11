@@ -1,5 +1,7 @@
 use chrono::NaiveDate;
-use greenter::{Company, DocumentReference, Greenter, Summary, SummaryDetail, SunatEnvironment};
+use greenter::{
+    Company, DocumentReference, Greenter, Summary, SummaryDetail, SummaryFree, SunatEnvironment,
+};
 use rust_decimal_macros::dec;
 use std::{env, fs};
 
@@ -29,12 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         exonerated: dec!(0),
         unaffected: dec!(0),
         exported: dec!(0),
-        free: dec!(0),
-        free_taxed: dec!(0),
-        free_exonerated: dec!(0),
-        free_unaffected: dec!(0),
-        free_exported: dec!(0),
-        free_igv: dec!(0),
+        free: SummaryFree::default(),
         isc: dec!(0),
         icbper: dec!(0),
         other_taxes: dec!(0),
@@ -57,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         mixed.igv = dec!(0);
         mixed.exonerated = dec!(40);
         mixed.unaffected = dec!(15);
-        mixed.free_taxed = if env::var_os("GREENTER_SUMMARY_FREE").is_some() {
+        mixed.free.taxed = if env::var_os("GREENTER_SUMMARY_FREE").is_some() {
             dec!(20)
         } else {
             dec!(0)
