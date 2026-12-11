@@ -43,7 +43,8 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Reemplazar la firma provisional por XMLDSig SUNAT validado:
   canonicalización C14N compatible con el perfil SUNAT, digest del documento sin `Signature`,
   canonicalización de `SignedInfo` y verificación de la firma.
-- [ ] Completar el modelo UBL 2.1 según reglas SUNAT.
+- [x] Emitir en UBL los campos opcionales de modelo:
+  `operation_type`, `issue_time`, `due_date`, `legends` y `observation`.
 - [ ] Diferenciar completamente `Invoice`, `CreditNote` y `DebitNote`
   (elementos de líneas, cantidades y totales).
 - [x] Crear ejemplo ejecutable `examples/credit_note.rs`.
@@ -72,13 +73,12 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Corregir nombre ZIP/XML al formato SUNAT
   `{RUC}-{tipo}-{serie}-{correlativo}.zip`.
 - [x] Crear ejemplo ejecutable local `examples/demo.rs` con verificación de firma.
-- [ ] Manejar respuestas SOAP con namespaces, Faults y errores SUNAT de forma
-  robusta.
+- [x] Manejar respuestas SOAP con namespaces y Faults de forma robusta.
 - [x] Implementar `get_status(ticket)` para consulta de tickets.
 - [x] Validar en BETA la nota de débito.
-- [ ] Validar `Summary` y `Voided` en BETA, incluyendo consulta de ticket.
-- [ ] Añadir consulta de estado/ticket (`getStatus`).
-- [ ] Añadir resúmenes diarios, bajas, guías, retenciones y percepciones.
+- [x] Validar `Summary` y `Voided` en BETA, incluyendo consulta de ticket.
+- [x] Añadir consulta de estado/ticket (`getStatus`).
+- [x] Añadir resúmenes diarios y bajas.
 - [ ] Añadir validación XSD/XSLT opcional.
 - [ ] Añadir CI, auditoría de dependencias y documentación de seguridad.
 

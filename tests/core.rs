@@ -54,6 +54,25 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     assert!(invoice_xml.contains("<cbc:InvoicedQuantity"));
     assert_eq!(invoice.filename(), "10703410001-01-F001-1");
 
+    let enriched = Invoice::builder(
+        "F001-2",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        parties().0,
+        parties().1,
+    )
+    .issue_time("10:30:00")
+    .due_date(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap())
+    .legend("1000", "LEYENDA DEMO & ESPECIAL")
+    .observation("Observación <demo>")
+    .add_item(item())
+    .build()
+    .unwrap();
+    let enriched_xml = enriched.xml().unwrap();
+    assert!(enriched_xml.contains("<cbc:IssueTime>10:30:00</cbc:IssueTime>"));
+    assert!(enriched_xml.contains("<cbc:DueDate>2026-12-31</cbc:DueDate>"));
+    assert!(enriched_xml.contains("LEYENDA DEMO &amp; ESPECIAL"));
+    assert!(enriched_xml.contains("Observación &lt;demo&gt;"));
+
     let receipt = Invoice::builder(
         "B001-1",
         NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),

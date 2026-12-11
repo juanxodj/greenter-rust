@@ -1,6 +1,6 @@
 use crate::{
     error::Result,
-    model::{Invoice, Item, Note, Summary, Voided},
+    model::{Invoice, Item, Legend, Note, Summary, Voided},
 };
 use quick_xml::escape::escape;
 
@@ -59,6 +59,11 @@ fn header(
     currency: &str,
     items: &[Item],
     document_type: &str,
+    operation_type: &str,
+    issue_time: Option<&str>,
+    due_date: Option<String>,
+    legends: &[Legend],
+    observation: Option<&str>,
     extra: &str,
 ) -> String {
     let (subtotal, tax) = total(items);
@@ -70,8 +75,8 @@ fn header(
     };
     let type_code = if document_type == "01" || document_type == "03" {
         format!(
-            "<cbc:InvoiceTypeCode listID=\"0101\" listAgencyName=\"PE:SUNAT\" listName=\"Tipo de Operacion\">{}</cbc:InvoiceTypeCode>",
-            document_type
+            "<cbc:InvoiceTypeCode listID=\"{}\" listAgencyName=\"PE:SUNAT\" listName=\"Tipo de Operacion\">{}</cbc:InvoiceTypeCode>",
+            e(operation_type), document_type
         )
     } else {
         String::new()
@@ -81,7 +86,7 @@ fn header(
     } else {
         "LegalMonetaryTotal"
     };
-    let payment_terms = if document_type == "01" {
+    let payment_terms = if document_type == "01" || document_type == "03" {
         format!(
             "<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Contado</cbc:PaymentMeansID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms>",
             e(currency),
@@ -90,15 +95,38 @@ fn header(
     } else {
         String::new()
     };
+    let optional = format!(
+        "{}{}{}{}",
+        issue_time
+            .map(|value| format!("<cbc:IssueTime>{}</cbc:IssueTime>", e(value)))
+            .unwrap_or_default(),
+        due_date
+            .map(|value| format!("<cbc:DueDate>{value}</cbc:DueDate>"))
+            .unwrap_or_default(),
+        legends
+            .iter()
+            .map(|legend| {
+                format!(
+                    "<cbc:Note languageLocaleID=\"{}\">{}</cbc:Note>",
+                    e(&legend.code),
+                    e(&legend.value)
+                )
+            })
+            .collect::<String>(),
+        observation
+            .map(|value| format!("<cbc:Note>{}</cbc:Note>", e(value)))
+            .unwrap_or_default()
+    );
     let rendered_lines = lines(items, line_tag, quantity_tag);
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <{root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:{root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
- <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="{}">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="{}">{}</cbc:PayableAmount></cac:{monetary_tag}>{}</Invoice>"#,
-        e(id),
-        date,
-        type_code,
-        e(currency),
+ <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="{}">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="{}">{}</cbc:PayableAmount></cac:{monetary_tag}>{}</Invoice>"#,
+         e(id),
+         date,
+         type_code,
+         optional,
+         e(currency),
         extra,
         party(company),
         client_party(client),
@@ -137,6 +165,12 @@ impl Document for Invoice {
             &self.currency,
             &self.items,
             &self.document_type,
+            &self.operation_type,
+            self.issue_time.as_deref(),
+            self.due_date
+                .map(|date| date.format("%Y-%m-%d").to_string()),
+            &self.legends,
+            self.observation.as_deref(),
             "",
         ))
     }
@@ -168,6 +202,11 @@ impl Document for Note {
             &self.currency,
             &self.items,
             code,
+            &self.operation_type,
+            self.issue_time.as_deref(),
+            None,
+            &self.legends,
+            self.observation.as_deref(),
             &extra,
         ))
     }
