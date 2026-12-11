@@ -1,5 +1,7 @@
 //! Common SUNAT error-code descriptions.
 
+use serde::{Deserialize, Serialize};
+
 /// Returns a human-readable description for a known SUNAT code.
 ///
 /// SUNAT can append a longer diagnostic to the SOAP fault; callers should
@@ -88,7 +90,7 @@ impl OperationType {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TaxAffectation {
     Taxed,
     TaxedPrize,
@@ -106,6 +108,8 @@ pub enum TaxAffectation {
     UnaffectedPrize,
     UnaffectedAdvertising,
     Export,
+    /// Free-of-charge operation. SUNAT uses exemption code 9996.
+    Free,
 }
 
 impl TaxAffectation {
@@ -127,6 +131,7 @@ impl TaxAffectation {
             Self::UnaffectedPrize => "35",
             Self::UnaffectedAdvertising => "36",
             Self::Export => "40",
+            Self::Free => "9996",
         }
     }
 }
@@ -197,7 +202,7 @@ impl PaymentMethod {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CreditNoteReason {
     Annulling,
     /// Compatibility alias for the former global price-adjustment variant.
@@ -243,7 +248,7 @@ impl CreditNoteReason {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DebitNoteReason {
     Interest,
     ValueIncrease,

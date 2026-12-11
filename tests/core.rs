@@ -1,10 +1,11 @@
 use chrono::NaiveDate;
 use greenter::cdr::parse_cdr;
 use greenter::{
-    Agent, AllowanceCharge, Client, Company, DespatchReference, Detraccion, Document,
-    DocumentReference, Invoice, Item, Note, NoteKind, PaymentInstallment, PaymentMeans, Perception,
-    PrepaidPayment, Retention,
+    Agent, AllowanceCharge, Client, Company, CreditNoteReason, DebitNoteReason, DespatchReference,
+    Detraccion, Document, DocumentReference, Invoice, Item, Note, NoteKind, PaymentInstallment,
+    PaymentMeans, Perception, PrepaidPayment, Retention, TaxAffectation,
 };
+use rust_decimal_macros::dec;
 
 #[test]
 fn parses_accepted_cdr() {
@@ -65,11 +66,12 @@ fn parties() -> (Company, Client) {
 fn item() -> Item {
     Item {
         description: "ITEM DEMO".into(),
-        quantity: 1.0,
+        quantity: dec!(1),
         unit_code: "NIU".into(),
-        unit_price: 100.0,
-        tax_percent: 18.0,
+        unit_price: dec!(100),
+        tax_percent: dec!(18),
         tax_code: "10".into(),
+        tax_affectation: TaxAffectation::Taxed,
         product_code: None,
         gtin: Some("7501234567890".into()),
         sunat_code: Some("10101504".into()),
@@ -80,15 +82,15 @@ fn item() -> Item {
         }],
         charges: vec![AllowanceCharge {
             reason_code: "50".into(),
-            amount: 2.0,
-            base_amount: 100.0,
-            factor: Some(0.02),
+            amount: dec!(2),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.02)),
         }],
         discounts: vec![AllowanceCharge {
             reason_code: "00".into(),
-            amount: 3.0,
-            base_amount: 100.0,
-            factor: Some(0.03),
+            amount: dec!(3),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.03)),
         }],
         isc_amount: None,
         icbper_amount: None,
@@ -143,25 +145,25 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     )
     .discount(AllowanceCharge {
         reason_code: "00".into(),
-        amount: 10.0,
-        base_amount: 100.0,
-        factor: Some(0.10),
+        amount: dec!(10),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.10)),
     })
     .charge(AllowanceCharge {
         reason_code: "50".into(),
-        amount: 5.0,
-        base_amount: 100.0,
-        factor: Some(0.05),
+        amount: dec!(5),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.05)),
     })
     .installment(PaymentInstallment {
-        amount: 113.0,
+        amount: dec!(113),
         due_date: Some(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap()),
         currency: None,
     })
     .prepaid_payment(PrepaidPayment {
         document_id: "ANT-1".into(),
         document_type: "02".into(),
-        amount: 20.0,
+        amount: dec!(20),
     })
     .reference(DocumentReference {
         id: "OC-123".into(),
@@ -197,15 +199,15 @@ fn generates_invoice_and_note_specific_ubl_lines() {
         payment_code: "001".into(),
         bank_account: "0001234567".into(),
         good_service_code: "037".into(),
-        percent: 12.0,
-        amount: 12.0,
+        percent: dec!(12),
+        amount: dec!(12),
     })
     .perception(Perception {
         regime_code: "01".into(),
-        percent: 2.0,
-        base_amount: 100.0,
-        amount: 2.0,
-        total_amount: 120.0,
+        percent: dec!(2),
+        base_amount: dec!(100),
+        amount: dec!(2),
+        total_amount: dec!(120),
     })
     .add_item(item())
     .build()
@@ -225,9 +227,9 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     )
     .retention(Retention {
         regime_code: "01".into(),
-        percent: 3.0,
-        base_amount: 100.0,
-        amount: 3.0,
+        percent: dec!(3),
+        base_amount: dec!(100),
+        amount: dec!(3),
     })
     .add_item(item())
     .build()
@@ -236,9 +238,9 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     assert!(retained_xml.contains("<cbc:ID>Retencion</cbc:ID>"));
 
     let mut taxed_item = item();
-    taxed_item.isc_amount = Some(4.0);
-    taxed_item.icbper_amount = Some(1.0);
-    taxed_item.other_tax_amount = Some(0.5);
+    taxed_item.isc_amount = Some(dec!(4));
+    taxed_item.icbper_amount = Some(dec!(1));
+    taxed_item.other_tax_amount = Some(dec!(0.5));
     let other_taxes = Invoice::builder(
         "F001-7",
         NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
@@ -309,7 +311,10 @@ fn generates_invoice_and_note_specific_ubl_lines() {
         NoteKind::Credit,
         "F001-1",
     )
-    .reason("Anulacion de la operacion")
+    .credit_reason(
+        CreditNoteReason::AnnullingForTaxIdError,
+        "Anulacion por error en el RUC",
+    )
     .add_item(item())
     .build()
     .unwrap();
@@ -317,6 +322,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     assert!(note_xml.contains("<CreditNote "));
     assert!(note_xml.contains("<cac:CreditNoteLine>"));
     assert!(note_xml.contains("<cbc:CreditedQuantity"));
+    assert!(note_xml.contains("<cbc:ResponseCode>02</cbc:ResponseCode>"));
     assert_eq!(note.filename(), "10703410001-07-FC01-1");
 
     let debit = Note::builder(
@@ -327,7 +333,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
         NoteKind::Debit,
         "F001-1",
     )
-    .reason("Aumento de valor")
+    .debit_reason(DebitNoteReason::ValueIncrease, "Aumento de valor")
     .add_item(item())
     .build()
     .unwrap();
@@ -335,5 +341,126 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     assert!(debit_xml.contains("<DebitNote "));
     assert!(debit_xml.contains("<cac:DebitNoteLine>"));
     assert!(debit_xml.contains("<cbc:DebitedQuantity"));
+    assert!(debit_xml.contains("<cbc:ResponseCode>02</cbc:ResponseCode>"));
     assert_eq!(debit.filename(), "10703410001-08-FD01-1");
+}
+
+#[test]
+fn rounds_each_line_before_summing_totals() {
+    let (company, client) = parties();
+    let first = Item {
+        quantity: dec!(3),
+        unit_price: dec!(0.333),
+        charges: vec![],
+        discounts: vec![],
+        ..item()
+    };
+    let second = Item {
+        quantity: dec!(3),
+        unit_price: dec!(0.333),
+        charges: vec![],
+        discounts: vec![],
+        ..item()
+    };
+    let invoice = Invoice::builder(
+        "F001-8",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        company,
+        client,
+    )
+    .add_item(first)
+    .add_item(second)
+    .build()
+    .unwrap();
+
+    let xml = invoice.xml().unwrap();
+    assert!(
+        xml.contains("<cbc:LineExtensionAmount currencyID=\"PEN\">2.00</cbc:LineExtensionAmount>")
+    );
+    assert!(
+        xml.contains("<cbc:TaxInclusiveAmount currencyID=\"PEN\">2.36</cbc:TaxInclusiveAmount>")
+    );
+    assert!(xml.contains("<cbc:PayableAmount currencyID=\"PEN\">2.36</cbc:PayableAmount>"));
+}
+
+#[test]
+fn payable_and_contado_include_adjustments_and_other_taxes() {
+    let (company, client) = parties();
+    let mut taxed = item();
+    taxed.charges.clear();
+    taxed.discounts.clear();
+    taxed.isc_amount = Some(dec!(4));
+    taxed.icbper_amount = Some(dec!(1));
+    taxed.other_tax_amount = Some(dec!(0.5));
+    let invoice = Invoice::builder(
+        "F001-9",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        company,
+        client,
+    )
+    .charge(AllowanceCharge {
+        reason_code: "50".into(),
+        amount: dec!(5),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.05)),
+    })
+    .discount(AllowanceCharge {
+        reason_code: "00".into(),
+        amount: dec!(10),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.10)),
+    })
+    .prepaid_payment(PrepaidPayment {
+        document_id: "ANT-1".into(),
+        document_type: "02".into(),
+        amount: dec!(20),
+    })
+    .add_item(taxed)
+    .build()
+    .unwrap();
+
+    let xml = invoice.xml().unwrap();
+    assert!(xml.contains("<cbc:TaxAmount currencyID=\"PEN\">23.50</cbc:TaxAmount>"));
+    assert!(xml.contains("<cbc:PaymentMeansID>Contado</cbc:PaymentMeansID><cbc:Amount currencyID=\"PEN\">98.50</cbc:Amount>"));
+    assert!(xml.contains("<cbc:PayableAmount currencyID=\"PEN\">98.50</cbc:PayableAmount>"));
+    assert!(xml.contains("<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">23.50</cbc:TaxAmount>"));
+}
+
+#[test]
+fn emits_tax_affectation_per_line_and_global_subtotals() {
+    let (company, client) = parties();
+    let mut base = item();
+    base.charges.clear();
+    base.discounts.clear();
+    let mut exonerated = base.clone();
+    exonerated.tax_affectation = TaxAffectation::Exonerated;
+    let mut unaffected = base.clone();
+    unaffected.tax_affectation = TaxAffectation::Unaffected;
+    let mut exported = base.clone();
+    exported.tax_affectation = TaxAffectation::Export;
+    let mut free = base.clone();
+    free.tax_affectation = TaxAffectation::Free;
+
+    let invoice = Invoice::builder(
+        "F001-10",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        company,
+        client,
+    )
+    .add_item(base)
+    .add_item(exonerated)
+    .add_item(unaffected)
+    .add_item(exported)
+    .add_item(free)
+    .build()
+    .unwrap();
+
+    let xml = invoice.xml().unwrap();
+    assert!(xml.contains("<cbc:ID>E</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>20</cbc:TaxExemptionReasonCode>"));
+    assert!(xml.contains("<cbc:ID>O</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>30</cbc:TaxExemptionReasonCode>"));
+    assert!(xml.contains("<cbc:ID>G</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>40</cbc:TaxExemptionReasonCode>"));
+    assert!(xml.contains("<cbc:ID>Z</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>9996</cbc:TaxExemptionReasonCode>"));
+    assert!(xml.contains("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode>"));
+    assert!(xml.contains("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">0.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>E</cbc:ID><cbc:TaxExemptionReasonCode>20</cbc:TaxExemptionReasonCode>"));
+    assert!(xml.contains("<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount>"));
 }

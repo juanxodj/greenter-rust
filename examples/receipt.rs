@@ -1,5 +1,8 @@
 use chrono::NaiveDate;
-use greenter::{Address, Client, Company, Greenter, Invoice, Item, SunatEnvironment};
+use greenter::{
+    Address, Client, Company, Greenter, Invoice, Item, SunatEnvironment, TaxAffectation,
+};
+use rust_decimal_macros::dec;
 use std::{env, fs};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -33,11 +36,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .boleta()
     .add_item(Item {
         description: "SERVICIO DE DEMOSTRACION".into(),
-        quantity: 1.0,
+        quantity: dec!(1),
         unit_code: "NIU".into(),
-        unit_price: 100.0,
-        tax_percent: 18.0,
+        unit_price: dec!(100),
+        tax_percent: dec!(18),
         tax_code: "10".into(),
+        tax_affectation: TaxAffectation::Taxed,
         product_code: None,
         gtin: None,
         sunat_code: None,

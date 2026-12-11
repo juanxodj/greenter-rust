@@ -1,5 +1,8 @@
 use chrono::NaiveDate;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+
+use crate::catalog::{CreditNoteReason, DebitNoteReason, TaxAffectation};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Company {
@@ -37,20 +40,21 @@ pub struct Agent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Item {
     pub description: String,
-    pub quantity: f64,
+    pub quantity: Decimal,
     pub unit_code: String,
-    pub unit_price: f64,
-    pub tax_percent: f64,
+    pub unit_price: Decimal,
+    pub tax_percent: Decimal,
     pub tax_code: String,
+    pub tax_affectation: TaxAffectation,
     pub product_code: Option<String>,
     pub gtin: Option<String>,
     pub sunat_code: Option<String>,
     pub attributes: Vec<ProductAttribute>,
     pub charges: Vec<AllowanceCharge>,
     pub discounts: Vec<AllowanceCharge>,
-    pub isc_amount: Option<f64>,
-    pub icbper_amount: Option<f64>,
-    pub other_tax_amount: Option<f64>,
+    pub isc_amount: Option<Decimal>,
+    pub icbper_amount: Option<Decimal>,
+    pub other_tax_amount: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +70,21 @@ pub enum NoteKind {
     Debit,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum NoteReason {
+    Credit(CreditNoteReason),
+    Debit(DebitNoteReason),
+}
+
+impl NoteReason {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Credit(reason) => reason.code(),
+            Self::Debit(reason) => reason.code(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Legend {
     pub code: String,
@@ -75,14 +94,14 @@ pub struct Legend {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AllowanceCharge {
     pub reason_code: String,
-    pub amount: f64,
-    pub base_amount: f64,
-    pub factor: Option<f64>,
+    pub amount: Decimal,
+    pub base_amount: Decimal,
+    pub factor: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaymentInstallment {
-    pub amount: f64,
+    pub amount: Decimal,
     pub due_date: Option<NaiveDate>,
     pub currency: Option<String>,
 }
@@ -91,7 +110,7 @@ pub struct PaymentInstallment {
 pub struct PrepaidPayment {
     pub document_id: String,
     pub document_type: String,
-    pub amount: f64,
+    pub amount: Decimal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,25 +136,25 @@ pub struct Detraccion {
     pub payment_code: String,
     pub bank_account: String,
     pub good_service_code: String,
-    pub percent: f64,
-    pub amount: f64,
+    pub percent: Decimal,
+    pub amount: Decimal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Perception {
     pub regime_code: String,
-    pub percent: f64,
-    pub base_amount: f64,
-    pub amount: f64,
-    pub total_amount: f64,
+    pub percent: Decimal,
+    pub base_amount: Decimal,
+    pub amount: Decimal,
+    pub total_amount: Decimal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Retention {
     pub regime_code: String,
-    pub percent: f64,
-    pub base_amount: f64,
-    pub amount: f64,
+    pub percent: Decimal,
+    pub base_amount: Decimal,
+    pub amount: Decimal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -328,6 +347,7 @@ pub struct Note {
     pub kind: NoteKind,
     pub reference_id: String,
     pub reference_type: String,
+    pub reason_code: NoteReason,
     pub reason: String,
     pub operation_type: String,
     pub issue_time: Option<String>,
@@ -369,6 +389,10 @@ impl Note {
                 kind,
                 reference_id: reference_id.into(),
                 reference_type: "01".into(),
+                reason_code: match kind {
+                    NoteKind::Credit => NoteReason::Credit(CreditNoteReason::Annulling),
+                    NoteKind::Debit => NoteReason::Debit(DebitNoteReason::Interest),
+                },
                 reason: String::new(),
                 operation_type: "0101".into(),
                 issue_time: None,
@@ -406,6 +430,20 @@ impl NoteBuilder {
     }
     pub fn reason(mut self, value: impl Into<String>) -> Self {
         self.note.reason = value.into();
+        self
+    }
+    pub fn credit_reason(
+        mut self,
+        reason: CreditNoteReason,
+        description: impl Into<String>,
+    ) -> Self {
+        self.note.reason_code = NoteReason::Credit(reason);
+        self.note.reason = description.into();
+        self
+    }
+    pub fn debit_reason(mut self, reason: DebitNoteReason, description: impl Into<String>) -> Self {
+        self.note.reason_code = NoteReason::Debit(reason);
+        self.note.reason = description.into();
         self
     }
     pub fn add_item(mut self, item: Item) -> Self {
@@ -498,6 +536,15 @@ impl NoteBuilder {
                 "note reason is required".into(),
             ));
         }
+        let valid_reason = matches!(
+            (self.note.kind, self.note.reason_code),
+            (NoteKind::Credit, NoteReason::Credit(_)) | (NoteKind::Debit, NoteReason::Debit(_))
+        );
+        if !valid_reason {
+            return Err(crate::error::GreenterError::Validation(
+                "note reason does not match note kind".into(),
+            ));
+        }
         Ok(self.note)
     }
 }
@@ -536,10 +583,10 @@ pub struct SummaryDetail {
     pub customer_document_number: Option<String>,
     pub customer_name: Option<String>,
     pub status: String,
-    pub total: f64,
-    pub taxable: f64,
-    pub igv: f64,
-    pub igv_percent: f64,
+    pub total: Decimal,
+    pub taxable: Decimal,
+    pub igv: Decimal,
+    pub igv_percent: Decimal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

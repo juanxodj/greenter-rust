@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use greenter::{Company, Greenter, Summary, SummaryDetail, SunatEnvironment};
+use rust_decimal_macros::dec;
 use std::{env, fs};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -27,10 +28,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             customer_document_number: Some("99999999".into()),
             customer_name: Some("CLIENTE DEMO".into()),
             status: "1".into(),
-            total: 118.0,
-            taxable: 100.0,
-            igv: 18.0,
-            igv_percent: 18.0,
+            total: dec!(118),
+            taxable: dec!(100),
+            igv: dec!(18),
+            igv_percent: dec!(18),
         }],
     };
     let see = Greenter::builder()

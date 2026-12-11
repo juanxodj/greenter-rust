@@ -5,8 +5,10 @@ use crate::{
         Note, PaymentInstallment, PaymentMeans, Perception, PrepaidPayment, Retention, Summary,
         Voided,
     },
+    TaxAffectation,
 };
 use quick_xml::escape::escape;
+use rust_decimal::Decimal;
 
 pub trait Document {
     fn id(&self) -> &str;
@@ -17,39 +19,148 @@ pub trait Document {
 fn e(value: &str) -> String {
     escape(value).into_owned()
 }
-fn money(v: f64) -> String {
-    format!("{v:.2}")
+const MONEY_SCALE: u32 = 2;
+
+fn rounded(value: Decimal) -> Decimal {
+    value.round_dp(MONEY_SCALE)
 }
-fn total(items: &[Item]) -> (f64, f64) {
-    let subtotal: f64 = items.iter().map(|i| i.quantity * i.unit_price).sum();
-    let tax: f64 = items
+
+fn money(v: Decimal) -> String {
+    format!("{:.2}", rounded(v))
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LineAmounts {
+    subtotal: Decimal,
+    igv: Decimal,
+    other_taxes: Decimal,
+}
+
+fn tax_category(affectation: TaxAffectation) -> (&'static str, &'static str) {
+    match affectation {
+        TaxAffectation::Taxed
+        | TaxAffectation::TaxedPrize
+        | TaxAffectation::TaxedDonation
+        | TaxAffectation::TaxedWithdrawal
+        | TaxAffectation::TaxedAdvertising
+        | TaxAffectation::TaxedBonus
+        | TaxAffectation::TaxedEmployeeDelivery => ("S", affectation.code()),
+        TaxAffectation::Exonerated => ("E", affectation.code()),
+        TaxAffectation::Unaffected
+        | TaxAffectation::UnaffectedBonus
+        | TaxAffectation::UnaffectedWithdrawal
+        | TaxAffectation::UnaffectedMedicalSamples
+        | TaxAffectation::UnaffectedCollectiveAgreement
+        | TaxAffectation::UnaffectedPrize
+        | TaxAffectation::UnaffectedAdvertising => ("O", affectation.code()),
+        TaxAffectation::Export => ("G", affectation.code()),
+        TaxAffectation::Free => ("Z", affectation.code()),
+    }
+}
+
+fn is_taxed(affectation: TaxAffectation) -> bool {
+    matches!(
+        affectation,
+        TaxAffectation::Taxed
+            | TaxAffectation::TaxedPrize
+            | TaxAffectation::TaxedDonation
+            | TaxAffectation::TaxedWithdrawal
+            | TaxAffectation::TaxedAdvertising
+            | TaxAffectation::TaxedBonus
+            | TaxAffectation::TaxedEmployeeDelivery
+    )
+}
+
+fn line_amounts(item: &Item) -> LineAmounts {
+    let charges: Decimal = item.charges.iter().map(|value| rounded(value.amount)).sum();
+    let discounts: Decimal = item
+        .discounts
         .iter()
-        .map(|i| i.quantity * i.unit_price * i.tax_percent / 100.0)
+        .map(|value| rounded(value.amount))
         .sum();
-    (subtotal, tax)
+    let subtotal = rounded(rounded(item.quantity * item.unit_price) + charges - discounts);
+    let igv = if is_taxed(item.tax_affectation) {
+        rounded(subtotal * item.tax_percent / Decimal::from(100))
+    } else {
+        Decimal::ZERO
+    };
+    let other_taxes = rounded(
+        item.isc_amount.unwrap_or(Decimal::ZERO)
+            + item.icbper_amount.unwrap_or(Decimal::ZERO)
+            + item.other_tax_amount.unwrap_or(Decimal::ZERO),
+    );
+    LineAmounts {
+        subtotal,
+        igv,
+        other_taxes,
+    }
 }
-fn other_tax_total(items: &[Item]) -> f64 {
+
+fn global_tax_subtotals(items: &[Item], currency: &str) -> String {
+    let mut groups: Vec<((&str, &str), Decimal, Decimal)> = Vec::new();
+    for item in items {
+        let key = tax_category(item.tax_affectation);
+        let amounts = line_amounts(item);
+        if let Some((_, taxable, tax)) = groups.iter_mut().find(|(group, _, _)| *group == key) {
+            *taxable += amounts.subtotal;
+            *tax += amounts.igv;
+        } else {
+            groups.push((key, amounts.subtotal, amounts.igv));
+        }
+    }
+    groups
+        .into_iter()
+        .map(|((category, exemption), taxable, tax)| {
+            format!(
+                "<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{}</cbc:ID><cbc:TaxExemptionReasonCode>{}</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>",
+                e(currency),
+                money(taxable),
+                e(currency),
+                money(tax),
+                category,
+                exemption
+            )
+        })
+        .collect()
+}
+
+fn totals(items: &[Item]) -> (Decimal, Decimal, Decimal) {
+    items.iter().map(line_amounts).fold(
+        (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO),
+        |(subtotal, igv, other), line| {
+            (
+                subtotal + line.subtotal,
+                igv + line.igv,
+                other + line.other_taxes,
+            )
+        },
+    )
+}
+
+fn other_tax_total(items: &[Item]) -> Decimal {
     items
         .iter()
-        .map(|item| {
-            item.isc_amount.unwrap_or(0.0)
-                + item.icbper_amount.unwrap_or(0.0)
-                + item.other_tax_amount.unwrap_or(0.0)
-        })
+        .map(|item| line_amounts(item).other_taxes)
         .sum()
 }
 fn global_other_tax_subtotals(items: &[Item], currency: &str) -> String {
-    let isc = items.iter().filter_map(|item| item.isc_amount).sum::<f64>();
+    let isc = items
+        .iter()
+        .filter_map(|item| item.isc_amount)
+        .map(rounded)
+        .sum::<Decimal>();
     let icbper = items
         .iter()
         .filter_map(|item| item.icbper_amount)
-        .sum::<f64>();
+        .map(rounded)
+        .sum::<Decimal>();
     let other = items
         .iter()
         .filter_map(|item| item.other_tax_amount)
-        .sum::<f64>();
-    let subtotal = |amount: f64, id: &str, name: &str, code: &str| {
-        if amount > 0.0 {
+        .map(rounded)
+        .sum::<Decimal>();
+    let subtotal = |amount: Decimal, id: &str, name: &str, code: &str| {
+        if amount > Decimal::ZERO {
             format!(
                 "<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>{}</cbc:ID><cbc:Name>{}</cbc:Name><cbc:TaxTypeCode>{}</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>",
                 e(currency), money(amount), id, name, code
@@ -65,8 +176,8 @@ fn global_other_tax_subtotals(items: &[Item], currency: &str) -> String {
         subtotal(other, "9999", "OTROS", "OTH")
     )
 }
-fn adjustment_total(values: &[AllowanceCharge]) -> f64 {
-    values.iter().map(|value| value.amount).sum()
+fn adjustment_total(values: &[AllowanceCharge]) -> Decimal {
+    values.iter().map(|value| rounded(value.amount)).sum()
 }
 fn allowance_charges(
     charges: &[AllowanceCharge],
@@ -87,7 +198,7 @@ fn allowance_charge(value: &AllowanceCharge, charge: bool, currency: &str) -> St
     format!(
         "<cac:AllowanceCharge><cbc:ChargeIndicator>{charge}</cbc:ChargeIndicator><cbc:AllowanceChargeReasonCode>{}</cbc:AllowanceChargeReasonCode>{}<cbc:Amount currencyID=\"{}\">{}</cbc:Amount><cbc:BaseAmount currencyID=\"{}\">{}</cbc:BaseAmount></cac:AllowanceCharge>",
         e(&value.reason_code),
-        value.factor.map(|factor| format!("<cbc:MultiplierFactorNumeric>{factor:.5}</cbc:MultiplierFactorNumeric>")).unwrap_or_default(),
+         value.factor.map(|factor| format!("<cbc:MultiplierFactorNumeric>{factor:.5}</cbc:MultiplierFactorNumeric>")).unwrap_or_default(),
         e(currency), money(value.amount), e(currency), money(value.base_amount)
     )
 }
@@ -223,9 +334,26 @@ fn client_party(client: &crate::model::Client) -> String {
 }
 fn lines(items: &[Item], line_tag: &str, quantity_tag: &str, currency: &str) -> String {
     items.iter().enumerate().map(|(n, i)| {
-        let line_total = i.quantity * i.unit_price;
-        let unit_price_with_tax = i.unit_price * (1.0 + i.tax_percent / 100.0);
-        let line_tax = line_total * i.tax_percent / 100.0;
+        let amounts = line_amounts(i);
+        let line_total = amounts.subtotal;
+        let unit_price_with_tax = if i.quantity == Decimal::ZERO {
+            Decimal::ZERO
+        } else {
+            rounded(i.unit_price + amounts.igv / i.quantity)
+        };
+        let line_tax = amounts.igv;
+        let line_tax_total = amounts.igv + amounts.other_taxes;
+        let (tax_category_id, tax_exemption_code) = tax_category(i.tax_affectation);
+        let tax_percent = if is_taxed(i.tax_affectation) {
+            i.tax_percent
+        } else {
+            Decimal::ZERO
+        };
+        let price_type_code = if i.tax_affectation == TaxAffectation::Free {
+            "02"
+        } else {
+            "01"
+        };
         let product_identification = format!(
             "{}{}{}",
             i.product_code.as_ref().map(|code| format!("<cac:SellersItemIdentification><cbc:ID>{}</cbc:ID></cac:SellersItemIdentification>", e(code))).unwrap_or_default(),
@@ -244,13 +372,13 @@ fn lines(items: &[Item], line_tag: &str, quantity_tag: &str, currency: &str) -> 
             i.icbper_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>7152</cbc:ID><cbc:Name>ICBPER</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default(),
             i.other_tax_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>9999</cbc:ID><cbc:Name>OTROS</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default()
         );
-        let line = format!("<cac:{line_tag}><cbc:ID>{}</cbc:ID><cbc:{quantity_tag} unitCode=\"{}\">{}</cbc:{quantity_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount><cbc:PriceTypeCode>01</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference>{}<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>{}</cac:TaxTotal><cac:Item><cbc:Description>{}</cbc:Description>{}<cac:ClassifiedTaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory>{}</cac:Item><cac:Price><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount></cac:Price></cac:{line_tag}>",
+        let line = format!("<cac:{line_tag}><cbc:ID>{}</cbc:ID><cbc:{quantity_tag} unitCode=\"{}\">{}</cbc:{quantity_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount><cbc:PriceTypeCode>{price_type_code}</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference>{}<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{tax_category_id}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>{tax_exemption_code}</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>{}</cac:TaxTotal><cac:Item><cbc:Description>{}</cbc:Description>{}<cac:ClassifiedTaxCategory><cbc:ID>{tax_category_id}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>{tax_exemption_code}</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory>{}</cac:Item><cac:Price><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount></cac:Price></cac:{line_tag}>",
               n + 1, e(&i.unit_code), money(i.quantity),
              e(currency), money(line_total), e(currency), money(unit_price_with_tax),
-             item_adjustments, e(currency), money(line_tax), e(currency), money(line_total),
-             e(currency), money(line_tax), e(&i.tax_code), money(i.tax_percent),
-             e(&i.description), product_identification, e(&i.tax_code),
-              money(i.tax_percent), item_other_taxes, attributes, e(currency), money(i.unit_price));
+              item_adjustments, e(currency), money(line_tax_total), e(currency), money(line_total),
+               e(currency), money(line_tax), money(tax_percent),
+              e(&i.description), product_identification,
+               money(tax_percent), item_other_taxes, attributes, e(currency), money(i.unit_price));
         line
     }).collect()
 }
@@ -283,14 +411,16 @@ fn header(
     sales_agent: Option<&crate::model::Agent>,
     extra: &str,
 ) -> String {
-    let (subtotal, tax) = total(items);
+    let (subtotal, tax, _) = totals(items);
     let other_taxes = other_tax_total(items);
     let charge_total = adjustment_total(charges);
     let discount_total = adjustment_total(discounts);
-    let prepaid_total: f64 = prepaid.iter().map(|value| value.amount).sum();
-    let payable = subtotal + tax + other_taxes + charge_total - discount_total - prepaid_total;
+    let prepaid_total: Decimal = prepaid.iter().map(|value| rounded(value.amount)).sum();
+    let payable =
+        rounded(subtotal + tax + other_taxes + charge_total - discount_total - prepaid_total);
     let global_other_taxes = global_other_tax_subtotals(items, currency);
-    let allowance_total = if discount_total > 0.0 {
+    let global_tax = global_tax_subtotals(items, currency);
+    let allowance_total = if discount_total > Decimal::ZERO {
         format!(
             "<cbc:AllowanceTotalAmount currencyID=\"{}\">{}</cbc:AllowanceTotalAmount>",
             e(currency),
@@ -299,7 +429,7 @@ fn header(
     } else {
         String::new()
     };
-    let charge_total_xml = if charge_total > 0.0 {
+    let charge_total_xml = if charge_total > Decimal::ZERO {
         format!(
             "<cbc:ChargeTotalAmount currencyID=\"{}\">{}</cbc:ChargeTotalAmount>",
             e(currency),
@@ -308,7 +438,7 @@ fn header(
     } else {
         String::new()
     };
-    let prepaid_total_xml = if prepaid_total > 0.0 {
+    let prepaid_total_xml = if prepaid_total > Decimal::ZERO {
         format!(
             "<cbc:PrepaidAmount currencyID=\"{}\">{}</cbc:PrepaidAmount>",
             e(currency),
@@ -347,7 +477,7 @@ fn header(
         format!(
             "<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Contado</cbc:PaymentMeansID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms>",
             e(currency),
-            money(subtotal + tax)
+            money(payable)
         )
     } else {
         payment_terms(installments, currency)
@@ -387,7 +517,7 @@ fn header(
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <{root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:{root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
- <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="{}">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>{}</cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount>{}{}{}{payable_xml}</cac:{monetary_tag}>{rendered_lines}</Invoice>"#,
+  <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount>{}{}</cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount>{}{}{}{payable_xml}</cac:{monetary_tag}>{rendered_lines}</Invoice>"#,
          e(id),
          date,
          type_code,
@@ -399,17 +529,14 @@ fn header(
         client_party(client),
             format!("{delivery_details}{payment_details}{payment_terms}"),
          allowance_charges(charges, discounts, currency),
-        e(currency),
-         money(tax + other_taxes),
-        e(currency),
-        money(subtotal),
          e(currency),
-         money(tax),
-          global_other_taxes,
+          money(tax + other_taxes),
+            global_tax,
+            global_other_taxes,
           e(currency),
           money(subtotal),
           e(currency),
-          money(subtotal + tax),
+         money(subtotal + tax + other_taxes),
            allowance_total,
            charge_total_xml,
            prepaid_total_xml,
@@ -475,8 +602,8 @@ impl Document for Note {
             crate::model::NoteKind::Credit => "07",
             crate::model::NoteKind::Debit => "08",
         };
-        let extra = format!("<cac:DiscrepancyResponse><cbc:ReferenceID>{}</cbc:ReferenceID><cbc:ResponseCode>01</cbc:ResponseCode><cbc:Description>{}</cbc:Description></cac:DiscrepancyResponse><cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode></cac:InvoiceDocumentReference></cac:BillingReference>",
-            e(&self.reference_id), e(&self.reason), e(&self.reference_id), e(&self.reference_type));
+        let extra = format!("<cac:DiscrepancyResponse><cbc:ReferenceID>{}</cbc:ReferenceID><cbc:ResponseCode>{}</cbc:ResponseCode><cbc:Description>{}</cbc:Description></cac:DiscrepancyResponse><cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode></cac:InvoiceDocumentReference></cac:BillingReference>",
+            e(&self.reference_id), self.reason_code.code(), e(&self.reason), e(&self.reference_id), e(&self.reference_type));
         Ok(header(
             &self.id,
             &date,

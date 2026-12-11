@@ -18,5 +18,6 @@ pub use client::{BillResult, Greenter, GreenterBuilder, StatusResult, TicketResu
 pub use endpoint::SunatEnvironment;
 pub use error::{GreenterError, Result};
 pub use model::*;
+pub use rust_decimal::Decimal;
 pub use sign::Certificate;
 pub use ubl::Document;

@@ -10,8 +10,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::{write::DeflateEncoder, Compression};
 use quick_xml::escape::escape;
 use quick_xml::{events::Event, Reader};
-use reqwest::header::CONTENT_TYPE;
+use reqwest::{header::CONTENT_TYPE, StatusCode};
 use std::io::Write;
+#[cfg(feature = "blocking")]
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone)]
 pub struct BillResult {
@@ -58,10 +60,22 @@ pub struct Greenter {
     password: String,
     http: reqwest::Client,
     #[cfg(feature = "blocking")]
-    blocking_http: reqwest::blocking::Client,
+    blocking_http: OnceLock<reqwest::blocking::Client>,
 }
 
 impl Greenter {
+    #[cfg(feature = "blocking")]
+    fn blocking_client(&self) -> Result<&reqwest::blocking::Client> {
+        if self.blocking_http.get().is_none() {
+            let client = reqwest::blocking::Client::builder().build()?;
+            let _ = self.blocking_http.set(client);
+        }
+        Ok(self
+            .blocking_http
+            .get()
+            .expect("blocking HTTP client was not initialized"))
+    }
+
     pub fn builder() -> GreenterBuilder {
         GreenterBuilder {
             environment: SunatEnvironment::Homologation,
@@ -94,33 +108,7 @@ impl Greenter {
             .await?;
         let status = response.status();
         let body = response.text().await?;
-        let parsed = parse_soap_response(&body)?;
-        if !status.is_success() {
-            let (code, message) = parsed
-                .fault
-                .unwrap_or_else(|| (status.to_string(), body.clone()));
-            return Err(GreenterError::SoapFault { code, message });
-        }
-        if let Some(cdr_zip) = parsed.application_response {
-            let cdr = cdr::read_cdr_zip(&cdr_zip)?;
-            return Ok(BillResult {
-                success: cdr.is_accepted(),
-                cdr: Some(cdr),
-                cdr_zip: Some(cdr_zip),
-                error: None,
-            });
-        }
-        if let Some((code, message)) = parsed.fault {
-            return Ok(BillResult {
-                success: false,
-                cdr: None,
-                cdr_zip: None,
-                error: Some(SunatError { code, message }),
-            });
-        }
-        Err(GreenterError::Cdr(
-            "SUNAT response has no applicationResponse".into(),
-        ))
+        interpret_bill_response(status, &body, parse_soap_response(&body)?)
     }
     pub async fn send_summary<D: Document>(&self, document: &D) -> Result<TicketResult> {
         let xml = self.signed_xml(document)?;
@@ -187,8 +175,8 @@ impl Greenter {
         let xml = self.signed_xml(document)?;
         let filename = document.filename();
         let content = STANDARD.encode(zip_xml(&format!("{filename}.xml"), xml.as_bytes())?);
-        let response = self
-            .blocking_http
+        let http = self.blocking_client()?;
+        let response = http
             .post(self.environment.bill_service())
             .header(CONTENT_TYPE, "text/xml; charset=utf-8")
             .body(soap_envelope(
@@ -201,23 +189,7 @@ impl Greenter {
             .send()?;
         let status = response.status();
         let body = response.text()?;
-        let parsed = parse_soap_response(&body)?;
-        if !status.is_success() {
-            let (code, message) = parsed
-                .fault
-                .unwrap_or_else(|| (status.to_string(), body.clone()));
-            return Err(GreenterError::SoapFault { code, message });
-        }
-        let cdr_zip = parsed
-            .application_response
-            .ok_or_else(|| GreenterError::Cdr("missing applicationResponse".into()))?;
-        let cdr = cdr::read_cdr_zip(&cdr_zip)?;
-        Ok(BillResult {
-            success: cdr.is_accepted(),
-            cdr: Some(cdr),
-            cdr_zip: Some(cdr_zip),
-            error: None,
-        })
+        interpret_bill_response(status, &body, parse_soap_response(&body)?)
     }
 
     #[cfg(feature = "blocking")]
@@ -226,7 +198,7 @@ impl Greenter {
         let filename = document.filename();
         let content = STANDARD.encode(zip_xml(&format!("{filename}.xml"), xml.as_bytes())?);
         let response = self
-            .blocking_http
+            .blocking_client()?
             .post(self.environment.bill_service())
             .header(CONTENT_TYPE, "text/xml; charset=utf-8")
             .body(soap_envelope(
@@ -258,7 +230,7 @@ impl Greenter {
     #[cfg(feature = "blocking")]
     pub fn get_status_blocking(&self, ticket: &str) -> Result<StatusResult> {
         let response = self
-            .blocking_http
+            .blocking_client()?
             .post(self.environment.bill_service())
             .header(CONTENT_TYPE, "text/xml; charset=utf-8")
             .header("SOAPAction", "getStatus")
@@ -324,7 +296,7 @@ impl GreenterBuilder {
                 .ok_or_else(|| GreenterError::Validation("credentials are required".into()))?,
             http: reqwest::Client::builder().build()?,
             #[cfg(feature = "blocking")]
-            blocking_http: reqwest::blocking::Client::builder().build()?,
+            blocking_http: OnceLock::new(),
         })
     }
 }
@@ -356,6 +328,39 @@ struct SoapResponse {
     status_code: Option<String>,
     status_message: Option<String>,
     fault: Option<(String, String)>,
+}
+
+fn interpret_bill_response(
+    status: StatusCode,
+    body: &str,
+    parsed: SoapResponse,
+) -> Result<BillResult> {
+    if !status.is_success() {
+        let (code, message) = parsed
+            .fault
+            .unwrap_or_else(|| (status.to_string(), body.to_owned()));
+        return Err(GreenterError::SoapFault { code, message });
+    }
+    if let Some(cdr_zip) = parsed.application_response {
+        let cdr = cdr::read_cdr_zip(&cdr_zip)?;
+        return Ok(BillResult {
+            success: cdr.is_accepted(),
+            cdr: Some(cdr),
+            cdr_zip: Some(cdr_zip),
+            error: None,
+        });
+    }
+    if let Some((code, message)) = parsed.fault {
+        return Ok(BillResult {
+            success: false,
+            cdr: None,
+            cdr_zip: None,
+            error: Some(SunatError { code, message }),
+        });
+    }
+    Err(GreenterError::Cdr(
+        "SUNAT response has no applicationResponse".into(),
+    ))
 }
 
 fn parse_soap_response(body: &str) -> Result<SoapResponse> {
@@ -420,6 +425,38 @@ fn soap_envelope(
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ser="http://service.sunat.gob.pe"><soapenv:Header><wsse:Security xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"><wsse:UsernameToken><wsse:Username>{user}</wsse:Username><wsse:Password>{password}</wsse:Password></wsse:UsernameToken></wsse:Security></soapenv:Header><soapenv:Body><ser:{operation}><fileName>{filename}</fileName><contentFile>{content}</contentFile></ser:{operation}></soapenv:Body></soapenv:Envelope>"#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{interpret_bill_response, parse_soap_response};
+    use reqwest::StatusCode;
+
+    #[test]
+    fn http_200_fault_without_cdr_is_a_bill_error() {
+        let body = r#"
+            <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+              <soap:Body>
+                <soap:Fault>
+                  <faultcode>soap:Client</faultcode>
+                  <faultstring>Documento rechazado</faultstring>
+                </soap:Fault>
+              </soap:Body>
+            </soap:Envelope>
+        "#;
+        let result =
+            interpret_bill_response(StatusCode::OK, body, parse_soap_response(body).unwrap())
+                .unwrap();
+        assert!(!result.success);
+        assert_eq!(
+            result.error.as_ref().map(|error| error.code.as_str()),
+            Some("soap:Client")
+        );
+        assert_eq!(
+            result.error.as_ref().map(|error| error.message.as_str()),
+            Some("Documento rechazado")
+        );
+    }
 }
 
 #[allow(dead_code)]
