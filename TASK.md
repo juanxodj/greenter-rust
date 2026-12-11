@@ -369,13 +369,19 @@ y una prueba en BETA.
 
 ### Fase 2 — Retención, percepción y resumen de reversiones
 
-- [ ] Modelo y XML de **Retención (20)** con namespaces SUNAT (`Retention-1`).
-- [ ] Modelo y XML de **Percepción (40)** (`Perception-1`).
-- [ ] Envío por `sendBill` al endpoint `ol-ti-itemision-otroscpe-gem` y
-  lectura de su CDR.
-- [ ] **Resumen de reversiones (RR)**: modelo, XML y envío por `sendSummary`
-  con consulta de ticket (mismo flujo que la RA).
-- [ ] Validaciones de negocio, snapshots, XSD de SUNAT y pruebas en BETA.
+- [x] Modelo y XML de **Retención (20)** con namespaces SUNAT
+  (`Retention-1`), validado contra XSD 2.0 y en BETA (`R001-47032977`, CDR `0`).
+- [x] Modelo y XML de **Percepción (40)** (`Perception-1`), validado contra
+  XSD 2.0 y en BETA (`P001-47032977`, CDR `0`).
+- [x] Envío por `sendBill` con `send_retention()`/`send_perception()` al
+  endpoint `ol-ti-itemision-otroscpe-gem` (Beta y producción), incluyendo
+  variantes blocking.
+- [x] **Resumen de reversiones (RR)**: modelo, XML y envío con
+  `send_reversion()` por `sendSummary` al endpoint de retención/percepción;
+  `get_status_reversion()` consulta el ticket. BETA: tickets
+  `1797032995721` y `1797032995958`, estado `0`.
+- [x] Validaciones de negocio, snapshots, XSD SUNAT y pruebas en BETA con
+  `examples/beta_r4.rs`.
 
 ### Fase 3 — Parser de XML
 

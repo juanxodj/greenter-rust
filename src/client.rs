@@ -2,7 +2,7 @@ use crate::{
     cdr,
     endpoint::SunatEnvironment,
     error::{GreenterError, Result},
-    model::CdrResponse,
+    model::{CdrResponse, Perception, Retention, Reversion},
     sign::{self, Certificate},
     ubl::Document,
 };
@@ -98,6 +98,10 @@ impl Greenter {
         Ok(self.signed_document(document)?.xml)
     }
     pub async fn send<D: Document>(&self, document: &D) -> Result<BillResult> {
+        self.send_to(document, self.environment.bill_service())
+            .await
+    }
+    async fn send_to<D: Document>(&self, document: &D, endpoint: &str) -> Result<BillResult> {
         let xml = self.signed_xml(document)?;
         let filename = document.filename();
         let zipped = zip_xml(&format!("{filename}.xml"), xml.as_bytes())?;
@@ -111,22 +115,49 @@ impl Greenter {
         );
         let response = self
             .http
-            .post(self.environment.bill_service())
+            .post(endpoint)
             .header(CONTENT_TYPE, "text/xml; charset=utf-8")
             .body(envelope)
             .send()
             .await?;
         let status = response.status();
         let body = response.text().await?;
+        if std::env::var_os("GREENTER_DEBUG_SOAP").is_some() {
+            eprintln!("status: {status}\nbody: {body}");
+        }
         interpret_bill_response(status, &body, parse_soap_response(&body)?)
     }
+    pub async fn send_retention(&self, document: &Retention) -> Result<BillResult> {
+        let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
+            GreenterError::Validation(
+                "withholding/perception service is not available in this environment".into(),
+            )
+        })?;
+        self.send_to(document, endpoint).await
+    }
+    pub async fn send_perception(&self, document: &Perception) -> Result<BillResult> {
+        let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
+            GreenterError::Validation(
+                "withholding/perception service is not available in this environment".into(),
+            )
+        })?;
+        self.send_to(document, endpoint).await
+    }
     pub async fn send_summary<D: Document>(&self, document: &D) -> Result<TicketResult> {
+        self.send_summary_to(document, self.environment.bill_service())
+            .await
+    }
+    async fn send_summary_to<D: Document>(
+        &self,
+        document: &D,
+        endpoint: &str,
+    ) -> Result<TicketResult> {
         let xml = self.signed_xml(document)?;
         let filename = document.filename();
         let content = STANDARD.encode(zip_xml(&format!("{filename}.xml"), xml.as_bytes())?);
         let response = self
             .http
-            .post(self.environment.bill_service())
+            .post(endpoint)
             .header(CONTENT_TYPE, "text/xml; charset=utf-8")
             .body(soap_envelope(
                 "sendSummary",
@@ -141,10 +172,30 @@ impl Greenter {
         let body = response.text().await?;
         interpret_ticket_response(status, &body, parse_soap_response(&body)?)
     }
+    pub async fn send_reversion(&self, document: &Reversion) -> Result<TicketResult> {
+        let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
+            GreenterError::Validation(
+                "withholding/perception service is not available in this environment".into(),
+            )
+        })?;
+        self.send_summary_to(document, endpoint).await
+    }
     pub async fn get_status(&self, ticket: &str) -> Result<StatusResult> {
+        self.get_status_at(ticket, self.environment.bill_service())
+            .await
+    }
+    pub async fn get_status_reversion(&self, ticket: &str) -> Result<StatusResult> {
+        let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
+            GreenterError::Validation(
+                "withholding/perception service is not available in this environment".into(),
+            )
+        })?;
+        self.get_status_at(ticket, endpoint).await
+    }
+    async fn get_status_at(&self, ticket: &str, endpoint: &str) -> Result<StatusResult> {
         let response = self
             .http
-            .post(self.environment.bill_service())
+            .post(endpoint)
             .header(CONTENT_TYPE, "text/xml; charset=utf-8")
             .header("SOAPAction", "getStatus")
             .body(status_envelope(&self.username, &self.password, ticket))
@@ -185,12 +236,16 @@ impl Greenter {
     }
     #[cfg(feature = "blocking")]
     pub fn send_blocking<D: Document>(&self, document: &D) -> Result<BillResult> {
+        self.send_to_blocking(document, self.environment.bill_service())
+    }
+    #[cfg(feature = "blocking")]
+    fn send_to_blocking<D: Document>(&self, document: &D, endpoint: &str) -> Result<BillResult> {
         let xml = self.signed_xml(document)?;
         let filename = document.filename();
         let content = STANDARD.encode(zip_xml(&format!("{filename}.xml"), xml.as_bytes())?);
         let http = self.blocking_client()?;
         let response = http
-            .post(self.environment.bill_service())
+            .post(endpoint)
             .header(CONTENT_TYPE, "text/xml; charset=utf-8")
             .body(soap_envelope(
                 "sendBill",
@@ -204,15 +259,41 @@ impl Greenter {
         let body = response.text()?;
         interpret_bill_response(status, &body, parse_soap_response(&body)?)
     }
+    #[cfg(feature = "blocking")]
+    pub fn send_retention_blocking(&self, document: &Retention) -> Result<BillResult> {
+        let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
+            GreenterError::Validation(
+                "withholding/perception service is not available in this environment".into(),
+            )
+        })?;
+        self.send_to_blocking(document, endpoint)
+    }
+    #[cfg(feature = "blocking")]
+    pub fn send_perception_blocking(&self, document: &Perception) -> Result<BillResult> {
+        let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
+            GreenterError::Validation(
+                "withholding/perception service is not available in this environment".into(),
+            )
+        })?;
+        self.send_to_blocking(document, endpoint)
+    }
 
     #[cfg(feature = "blocking")]
     pub fn send_summary_blocking<D: Document>(&self, document: &D) -> Result<TicketResult> {
+        self.send_summary_to_blocking(document, self.environment.bill_service())
+    }
+    #[cfg(feature = "blocking")]
+    fn send_summary_to_blocking<D: Document>(
+        &self,
+        document: &D,
+        endpoint: &str,
+    ) -> Result<TicketResult> {
         let xml = self.signed_xml(document)?;
         let filename = document.filename();
         let content = STANDARD.encode(zip_xml(&format!("{filename}.xml"), xml.as_bytes())?);
         let response = self
             .blocking_client()?
-            .post(self.environment.bill_service())
+            .post(endpoint)
             .header(CONTENT_TYPE, "text/xml; charset=utf-8")
             .body(soap_envelope(
                 "sendSummary",
@@ -226,12 +307,34 @@ impl Greenter {
         let body = response.text()?;
         interpret_ticket_response(status, &body, parse_soap_response(&body)?)
     }
+    #[cfg(feature = "blocking")]
+    pub fn send_reversion_blocking(&self, document: &Reversion) -> Result<TicketResult> {
+        let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
+            GreenterError::Validation(
+                "withholding/perception service is not available in this environment".into(),
+            )
+        })?;
+        self.send_summary_to_blocking(document, endpoint)
+    }
 
     #[cfg(feature = "blocking")]
     pub fn get_status_blocking(&self, ticket: &str) -> Result<StatusResult> {
+        self.get_status_at_blocking(ticket, self.environment.bill_service())
+    }
+    #[cfg(feature = "blocking")]
+    pub fn get_status_reversion_blocking(&self, ticket: &str) -> Result<StatusResult> {
+        let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
+            GreenterError::Validation(
+                "withholding/perception service is not available in this environment".into(),
+            )
+        })?;
+        self.get_status_at_blocking(ticket, endpoint)
+    }
+    #[cfg(feature = "blocking")]
+    fn get_status_at_blocking(&self, ticket: &str, endpoint: &str) -> Result<StatusResult> {
         let response = self
             .blocking_client()?
-            .post(self.environment.bill_service())
+            .post(endpoint)
             .header(CONTENT_TYPE, "text/xml; charset=utf-8")
             .header("SOAPAction", "getStatus")
             .body(status_envelope(&self.username, &self.password, ticket))

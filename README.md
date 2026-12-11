@@ -208,6 +208,9 @@ let boleta = Invoice::builder(id, fecha, empresa, cliente)
 - Los importes usan `rust_decimal::Decimal`; el macro `greenter::dec!` está
   reexportado para construir valores como `dec!(18)`.
 - `TaxAffectation::Free` está deprecada: usa `TaxAffectation::ExoneratedFree`.
+- En `0.4.0`, `Retention` y `Perception` de factura pasaron a
+  `InvoiceRetention` e `InvoicePerception`; los nuevos `Retention` y
+  `Perception` representan los comprobantes `20` y `40`.
 
 ### Hash, QR y leyenda 1000
 
@@ -292,6 +295,63 @@ if let Some(cdr) = estado.cdr {
 SUNAT solo expone este servicio en **producción** y para comprobantes de
 facturación; en BETA u homologación devuelve un error de validación. Con la
 feature `blocking` está disponible `get_status_cdr_blocking()`.
+
+## Retención, percepción y reversiones
+
+Los comprobantes `20` y `40` se envían por el servicio de retención/percepción:
+
+```rust
+use greenter::{
+    Client, Payment, Retention, RetentionDetail, SunatEnvironment, dec,
+};
+
+let retencion = Retention {
+    id: "R001-123".into(),
+    issue_date: fecha,
+    issue_time: Some("10:30:00".into()),
+    company: empresa,
+    provider: proveedor,
+    regime: "01".into(),
+    percent: dec!(3),
+    retained_amount: dec!(6.30),
+    paid_amount: dec!(203.70),
+    observation: None,
+    rounding: None,
+    details: vec![RetentionDetail {
+        document_type: "01".into(),
+        document_id: "F001-1".into(),
+        issue_date: fecha,
+        total_amount: dec!(210),
+        currency: "PEN".into(),
+        payments: vec![Payment {
+            number: Some(1),
+            currency: "PEN".into(),
+            amount: dec!(210),
+            date: fecha,
+        }],
+        retention_date: Some(fecha),
+        retained_amount: Some(dec!(6.30)),
+        payable_amount: Some(dec!(203.70)),
+        exchange_rate: None,
+    }],
+};
+
+let resultado = sunat.send_retention(&retencion).await?;
+```
+
+`send_perception()` hace lo mismo con `Perception`/`PerceptionDetail`. El
+resumen de reversiones se envía por `sendSummary`:
+
+```rust
+let ticket = sunat.send_reversion(&reversion).await?;
+if let Some(ticket) = ticket.ticket {
+    let estado = sunat.get_status_reversion(&ticket).await?;
+}
+```
+
+Con la feature `blocking` existen `send_retention_blocking()`,
+`send_perception_blocking()`, `send_reversion_blocking()` y
+`get_status_reversion_blocking()`.
 
 ## Certificados
 
@@ -399,7 +459,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.3.1", features = ["xsd"] }
+greenter = { version = "0.4.0", features = ["xsd"] }
 ```
 
 ```rust
@@ -470,8 +530,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.3.1
-git push origin v0.3.1
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
 El repositorio debe tener configurado el secreto

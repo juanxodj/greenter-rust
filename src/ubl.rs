@@ -2,9 +2,10 @@ use crate::{
     catalog::AllowanceChargeReason,
     error::Result,
     model::{
-        AllowanceCharge, DespatchReference, Detraccion, DocumentReference, Invoice, Item, Legend,
-        Note, PaymentInstallment, PaymentMeans, Perception, PrepaidPayment, Retention, Summary,
-        SummaryInstruction, Voided,
+        Address, AllowanceCharge, Client, Company, DespatchReference, Detraccion,
+        DocumentReference, ExchangeRate, Invoice, InvoicePerception, InvoiceRetention, Item,
+        Legend, Note, Payment, PaymentInstallment, PaymentMeans, Perception, PerceptionDetail,
+        PrepaidPayment, Retention, RetentionDetail, Reversion, Summary, SummaryInstruction, Voided,
     },
     TaxAffectation,
 };
@@ -489,8 +490,8 @@ fn advanced_references(order: Option<&str>, despatches: &[DespatchReference]) ->
 fn payment_extras(
     means: Option<&PaymentMeans>,
     detraccion: Option<&Detraccion>,
-    perception: Option<&Perception>,
-    retention: Option<&Retention>,
+    perception: Option<&InvoicePerception>,
+    retention: Option<&InvoiceRetention>,
     currency: &str,
 ) -> String {
     let means = means.map(|value| format!(
@@ -753,8 +754,8 @@ struct HeaderContext<'a> {
     despatches: &'a [DespatchReference],
     payment_means: Option<&'a PaymentMeans>,
     detraccion: Option<&'a Detraccion>,
-    perception: Option<&'a Perception>,
-    retention: Option<&'a Retention>,
+    perception: Option<&'a InvoicePerception>,
+    retention: Option<&'a InvoiceRetention>,
     delivery_address: Option<&'a crate::model::Address>,
     incoterm: Option<&'a str>,
     sales_agent: Option<&'a crate::model::Agent>,
@@ -1081,6 +1082,176 @@ impl Document for Note {
     }
 }
 
+fn signature_reference(company: &Company) -> String {
+    format!(
+        "<cac:Signature><cbc:ID>SIGN{}</cbc:ID><cac:SignatoryParty><cac:PartyIdentification><cbc:ID>{}</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName></cac:SignatoryParty><cac:DigitalSignatureAttachment><cac:ExternalReference><cbc:URI>#CPEForgeSign</cbc:URI></cac:ExternalReference></cac:DigitalSignatureAttachment></cac:Signature>",
+        e(&company.ruc),
+        e(&company.ruc),
+        e(&company.name)
+    )
+}
+
+fn postal_address(address: Option<&Address>) -> String {
+    let Some(address) = address else {
+        return String::new();
+    };
+    let mut output = String::from("<cac:PostalAddress>");
+    if let Some(ubigeo) = &address.ubigeo {
+        output.push_str(&format!("<cbc:ID>{}</cbc:ID>", e(ubigeo)));
+    }
+    output.push_str(&format!(
+        "<cbc:StreetName>{}</cbc:StreetName>",
+        e(&address.street)
+    ));
+    if let Some(city) = &address.city {
+        output.push_str(&format!("<cbc:CityName>{}</cbc:CityName>", e(city)));
+    }
+    if let Some(subdivision) = &address.country_subdivision {
+        output.push_str(&format!(
+            "<cbc:CountrySubentity>{}</cbc:CountrySubentity>",
+            e(subdivision)
+        ));
+    }
+    output.push_str(&format!(
+        "<cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country>",
+        e(&address.country)
+    ));
+    output.push_str("</cac:PostalAddress>");
+    output
+}
+
+fn agent_party(company: &Company) -> String {
+    format!(
+        "<cac:AgentParty><cac:PartyIdentification><cbc:ID schemeID=\"6\">{}</cbc:ID></cac:PartyIdentification>{}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:AgentParty>",
+        e(&company.ruc),
+        company
+            .commercial_name
+            .as_deref()
+            .map(|name| format!("<cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName>", e(name)))
+            .unwrap_or_default(),
+        e(&company.name)
+    )
+}
+
+fn receiver_party(client: &Client) -> String {
+    format!(
+        "<cac:ReceiverParty><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification>{}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:ReceiverParty>",
+        client.document_type.code(),
+        e(&client.document_number),
+        postal_address(client.address.as_ref()),
+        e(&client.name)
+    )
+}
+
+fn payment_xml(payment: &Payment, index: usize) -> String {
+    format!(
+        "<cac:Payment><cbc:ID>{}</cbc:ID><cbc:PaidAmount currencyID=\"{}\">{}</cbc:PaidAmount><cbc:PaidDate>{}</cbc:PaidDate></cac:Payment>",
+        payment.number.unwrap_or(index as u32 + 1),
+        e(&payment.currency),
+        money(payment.amount),
+        payment.date
+    )
+}
+
+fn exchange_rate_xml(value: &ExchangeRate) -> String {
+    format!(
+        "<cac:ExchangeRate><cbc:SourceCurrencyCode>{}</cbc:SourceCurrencyCode><cbc:TargetCurrencyCode>{}</cbc:TargetCurrencyCode><cbc:CalculationRate>{:.6}</cbc:CalculationRate><cbc:Date>{}</cbc:Date></cac:ExchangeRate>",
+        e(&value.source_currency),
+        e(&value.target_currency),
+        value.factor,
+        value.date
+    )
+}
+
+fn retention_detail_xml(detail: &RetentionDetail) -> Result<String> {
+    let payments = detail
+        .payments
+        .iter()
+        .enumerate()
+        .map(|(index, payment)| payment_xml(payment, index))
+        .collect::<String>();
+    let information = match (
+        detail.retention_date,
+        detail.retained_amount,
+        detail.payable_amount,
+    ) {
+        (Some(date), Some(retained), Some(payable)) => format!(
+            "<sac:SUNATRetentionInformation><sac:SUNATRetentionAmount currencyID=\"PEN\">{}</sac:SUNATRetentionAmount><sac:SUNATRetentionDate>{date}</sac:SUNATRetentionDate><sac:SUNATNetTotalPaid currencyID=\"PEN\">{}</sac:SUNATNetTotalPaid>{}</sac:SUNATRetentionInformation>",
+            money(retained),
+            money(payable),
+            detail.exchange_rate.as_ref().map(exchange_rate_xml).unwrap_or_default()
+        ),
+        _ => String::new(),
+    };
+    Ok(format!(
+        "<sac:SUNATRetentionDocumentReference><cbc:ID schemeID=\"{}\">{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate><cbc:TotalInvoiceAmount currencyID=\"{}\">{}</cbc:TotalInvoiceAmount>{payments}{information}</sac:SUNATRetentionDocumentReference>",
+        e(&detail.document_type),
+        e(&detail.document_id),
+        detail.issue_date,
+        e(&detail.currency),
+        money(detail.total_amount)
+    ))
+}
+
+fn perception_detail_xml(detail: &PerceptionDetail) -> Result<String> {
+    let collections = detail
+        .collections
+        .iter()
+        .enumerate()
+        .map(|(index, payment)| payment_xml(payment, index))
+        .collect::<String>();
+    let information = match (
+        detail.perception_date,
+        detail.perceived_amount,
+        detail.collectible_amount,
+    ) {
+        (Some(date), Some(perceived), Some(collectible)) => format!(
+            "<sac:SUNATPerceptionInformation><sac:SUNATPerceptionAmount currencyID=\"PEN\">{}</sac:SUNATPerceptionAmount><sac:SUNATPerceptionDate>{date}</sac:SUNATPerceptionDate><sac:SUNATNetTotalCashed currencyID=\"PEN\">{}</sac:SUNATNetTotalCashed>{}</sac:SUNATPerceptionInformation>",
+            money(perceived),
+            money(collectible),
+            detail.exchange_rate.as_ref().map(exchange_rate_xml).unwrap_or_default()
+        ),
+        _ => String::new(),
+    };
+    Ok(format!(
+        "<sac:SUNATPerceptionDocumentReference><cbc:ID schemeID=\"{}\">{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate><cbc:TotalInvoiceAmount currencyID=\"{}\">{}</cbc:TotalInvoiceAmount>{collections}{information}</sac:SUNATPerceptionDocumentReference>",
+        e(&detail.document_type),
+        e(&detail.document_id),
+        detail.issue_date,
+        e(&detail.currency),
+        money(detail.total_amount)
+    ))
+}
+
+fn voided_documents_xml(
+    prefix: &str,
+    xml_id: &str,
+    generation_date: jiff::civil::Date,
+    communication_date: jiff::civil::Date,
+    company: &Company,
+    details: &[crate::model::VoidedDetail],
+) -> Result<String> {
+    let details = details.iter().enumerate().map(|(index, detail)| format!(
+        "<sac:VoidedDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><sac:DocumentSerialID>{}</sac:DocumentSerialID><sac:DocumentNumberID>{}</sac:DocumentNumberID><sac:VoidReasonDescription>{}</sac:VoidReasonDescription></sac:VoidedDocumentsLine>",
+        index + 1,
+        e(detail.document_type.code()),
+        e(&detail.serie),
+        detail.correlativo,
+        e(&detail.reason)
+    )).collect::<String>();
+    let document_id = format!("{prefix}-{xml_id}");
+    let signature = signature_reference(company);
+    Ok(format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><VoidedDocuments xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:VoidedDocuments-1" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.0</cbc:UBLVersionID><cbc:CustomizationID>1.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:ReferenceDate>{}</cbc:ReferenceDate><cbc:IssueDate>{}</cbc:IssueDate>{signature}<cac:AccountingSupplierParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>6</cbc:AdditionalAccountID><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>{}</VoidedDocuments>"#,
+        document_id,
+        generation_date,
+        communication_date,
+        e(&company.ruc),
+        e(&company.name),
+        details
+    ))
+}
+
 impl Document for Voided {
     fn id(&self) -> &str {
         &self.xml_id
@@ -1089,19 +1260,139 @@ impl Document for Voided {
         format!("{}-RA-{}", self.company.ruc, self.xml_id)
     }
     fn xml(&self) -> Result<String> {
-        let details = self.details.iter().enumerate().map(|(index, detail)| format!(
-            "<sac:VoidedDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><sac:DocumentSerialID>{}</sac:DocumentSerialID><sac:DocumentNumberID>{}</sac:DocumentNumberID><sac:VoidReasonDescription>{}</sac:VoidReasonDescription></sac:VoidedDocumentsLine>",
-            index + 1, e(detail.document_type.code()), e(&detail.serie), detail.correlativo, e(&detail.reason)
-        )).collect::<String>();
-        let document_id = format!("RA-{}", self.xml_id);
-        Ok(format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?><VoidedDocuments xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:VoidedDocuments-1" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.0</cbc:UBLVersionID><cbc:CustomizationID>1.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:ReferenceDate>{}</cbc:ReferenceDate><cbc:IssueDate>{}</cbc:IssueDate><cac:AccountingSupplierParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>6</cbc:AdditionalAccountID><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>{}</VoidedDocuments>"#,
-            document_id,
+        voided_documents_xml(
+            "RA",
+            &self.xml_id,
             self.generation_date,
             self.communication_date,
-            e(&self.company.ruc),
-            e(&self.company.name),
-            details
+            &self.company,
+            &self.details,
+        )
+    }
+}
+
+impl Document for Reversion {
+    fn id(&self) -> &str {
+        &self.xml_id
+    }
+    fn filename(&self) -> String {
+        format!("{}-RR-{}", self.company.ruc, self.xml_id)
+    }
+    fn xml(&self) -> Result<String> {
+        crate::validation::validate_reversion(self)?;
+        voided_documents_xml(
+            "RR",
+            &self.xml_id,
+            self.generation_date,
+            self.communication_date,
+            &self.company,
+            &self.details,
+        )
+    }
+}
+
+impl Document for Retention {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn filename(&self) -> String {
+        format!("{}-20-{}", self.company.ruc, self.id)
+    }
+    fn xml(&self) -> Result<String> {
+        crate::validation::validate_retention(self)?;
+        let details = self
+            .details
+            .iter()
+            .map(retention_detail_xml)
+            .collect::<Result<String>>()?;
+        let issue_time = self
+            .issue_time
+            .as_deref()
+            .map(|time| format!("<cbc:IssueTime>{}</cbc:IssueTime>", e(time)))
+            .unwrap_or_default();
+        let observation = self
+            .observation
+            .as_deref()
+            .map(|note| format!("<cbc:Note>{}</cbc:Note>", e(note)))
+            .unwrap_or_default();
+        let rounding = self
+            .rounding
+            .map(|amount| {
+                format!(
+                    "<cbc:PayableRoundingAmount currencyID=\"PEN\">{}</cbc:PayableRoundingAmount>",
+                    money(amount)
+                )
+            })
+            .unwrap_or_default();
+        let signature = signature_reference(&self.company);
+        Ok(format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><Retention xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:Retention-1" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.0</cbc:UBLVersionID><cbc:CustomizationID>1.0</cbc:CustomizationID>{signature}<cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{issue_time}{}{}<sac:SUNATRetentionSystemCode>{}</sac:SUNATRetentionSystemCode><sac:SUNATRetentionPercent>{}</sac:SUNATRetentionPercent>{observation}<cbc:TotalInvoiceAmount currencyID="PEN">{}</cbc:TotalInvoiceAmount>{rounding}<sac:SUNATTotalPaid currencyID="PEN">{}</sac:SUNATTotalPaid>{details}</Retention>"#,
+            e(&self.id),
+            self.issue_date,
+            agent_party(&self.company),
+            receiver_party(&self.provider),
+            e(&self.regime),
+            money(self.percent),
+            money(self.retained_amount),
+            money(self.paid_amount)
+        ))
+    }
+}
+
+impl Document for Perception {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn filename(&self) -> String {
+        format!("{}-40-{}", self.company.ruc, self.id)
+    }
+    fn xml(&self) -> Result<String> {
+        crate::validation::validate_perception(self)?;
+        let details = self
+            .details
+            .iter()
+            .map(perception_detail_xml)
+            .collect::<Result<String>>()?;
+        let issue_time = self
+            .issue_time
+            .as_deref()
+            .map(|time| format!("<cbc:IssueTime>{}</cbc:IssueTime>", e(time)))
+            .unwrap_or_default();
+        let exceptional = self
+            .exceptional_indicator
+            .as_deref()
+            .map(|value| {
+                format!(
+                    "<sac:ExceptionalIndicator>{}</sac:ExceptionalIndicator>",
+                    e(value)
+                )
+            })
+            .unwrap_or_default();
+        let observation = self
+            .observation
+            .as_deref()
+            .map(|note| format!("<cbc:Note>{}</cbc:Note>", e(note)))
+            .unwrap_or_default();
+        let rounding = self
+            .rounding
+            .map(|amount| {
+                format!(
+                    "<cbc:PayableRoundingAmount currencyID=\"PEN\">{}</cbc:PayableRoundingAmount>",
+                    money(amount)
+                )
+            })
+            .unwrap_or_default();
+        let signature = signature_reference(&self.company);
+        Ok(format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><Perception xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:Perception-1" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.0</cbc:UBLVersionID><cbc:CustomizationID>1.0</cbc:CustomizationID>{signature}<cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{issue_time}{exceptional}{}{}<sac:SUNATPerceptionSystemCode>{}</sac:SUNATPerceptionSystemCode><sac:SUNATPerceptionPercent>{}</sac:SUNATPerceptionPercent>{observation}<cbc:TotalInvoiceAmount currencyID="PEN">{}</cbc:TotalInvoiceAmount>{rounding}<sac:SUNATTotalCashed currencyID="PEN">{}</sac:SUNATTotalCashed>{details}</Perception>"#,
+            e(&self.id),
+            self.issue_date,
+            agent_party(&self.company),
+            receiver_party(&self.provider),
+            e(&self.regime),
+            money(self.percent),
+            money(self.perceived_amount),
+            money(self.collected_amount)
         ))
     }
 }

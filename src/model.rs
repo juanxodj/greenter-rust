@@ -143,7 +143,7 @@ pub struct Detraccion {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Perception {
+pub struct InvoicePerception {
     pub regime_code: String,
     pub percent: Decimal,
     pub base_amount: Decimal,
@@ -152,7 +152,7 @@ pub struct Perception {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Retention {
+pub struct InvoiceRetention {
     pub regime_code: String,
     pub percent: Decimal,
     pub base_amount: Decimal,
@@ -182,8 +182,8 @@ pub struct Invoice {
     pub despatches: Vec<DespatchReference>,
     pub payment_means: Option<PaymentMeans>,
     pub detraccion: Option<Detraccion>,
-    pub perception: Option<Perception>,
-    pub retention: Option<Retention>,
+    pub perception: Option<InvoicePerception>,
+    pub retention: Option<InvoiceRetention>,
     pub delivery_address: Option<Address>,
     pub incoterm: Option<String>,
     pub sales_agent: Option<Agent>,
@@ -308,11 +308,11 @@ impl InvoiceBuilder {
         self.invoice.detraccion = Some(value);
         self
     }
-    pub fn perception(mut self, value: Perception) -> Self {
+    pub fn perception(mut self, value: InvoicePerception) -> Self {
         self.invoice.perception = Some(value);
         self
     }
-    pub fn retention(mut self, value: Retention) -> Self {
+    pub fn retention(mut self, value: InvoiceRetention) -> Self {
         self.invoice.retention = Some(value);
         self
     }
@@ -405,8 +405,8 @@ pub struct Note {
     pub despatches: Vec<DespatchReference>,
     pub payment_means: Option<PaymentMeans>,
     pub detraccion: Option<Detraccion>,
-    pub perception: Option<Perception>,
-    pub retention: Option<Retention>,
+    pub perception: Option<InvoicePerception>,
+    pub retention: Option<InvoiceRetention>,
     pub delivery_address: Option<Address>,
     pub incoterm: Option<String>,
     pub sales_agent: Option<Agent>,
@@ -548,11 +548,11 @@ impl NoteBuilder {
         self.note.detraccion = Some(value);
         self
     }
-    pub fn perception(mut self, value: Perception) -> Self {
+    pub fn perception(mut self, value: InvoicePerception) -> Self {
         self.note.perception = Some(value);
         self
     }
-    pub fn retention(mut self, value: Retention) -> Self {
+    pub fn retention(mut self, value: InvoiceRetention) -> Self {
         self.note.retention = Some(value);
         self
     }
@@ -656,6 +656,100 @@ pub struct VoidedDetail {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Voided {
+    pub xml_id: String,
+    pub generation_date: Date,
+    pub communication_date: Date,
+    pub company: Company,
+    pub details: Vec<VoidedDetail>,
+}
+
+/// Payment associated with a withholding or perception document.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Payment {
+    pub number: Option<u32>,
+    pub currency: String,
+    pub amount: Decimal,
+    pub date: Date,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExchangeRate {
+    pub source_currency: String,
+    pub target_currency: String,
+    pub factor: Decimal,
+    pub date: Date,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RetentionDetail {
+    /// Catalog 01 document type of the retained receipt.
+    pub document_type: String,
+    pub document_id: String,
+    pub issue_date: Date,
+    pub total_amount: Decimal,
+    pub currency: String,
+    #[serde(default)]
+    pub payments: Vec<Payment>,
+    pub retention_date: Option<Date>,
+    pub retained_amount: Option<Decimal>,
+    pub payable_amount: Option<Decimal>,
+    pub exchange_rate: Option<ExchangeRate>,
+}
+
+/// Withholding receipt (document type 20).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Retention {
+    pub id: String,
+    pub issue_date: Date,
+    pub issue_time: Option<String>,
+    pub company: Company,
+    pub provider: Client,
+    pub regime: String,
+    pub percent: Decimal,
+    pub retained_amount: Decimal,
+    pub paid_amount: Decimal,
+    pub observation: Option<String>,
+    pub rounding: Option<Decimal>,
+    pub details: Vec<RetentionDetail>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PerceptionDetail {
+    /// Catalog 01 document type of the perceived receipt.
+    pub document_type: String,
+    pub document_id: String,
+    pub issue_date: Date,
+    pub total_amount: Decimal,
+    pub currency: String,
+    #[serde(default)]
+    pub collections: Vec<Payment>,
+    pub perception_date: Option<Date>,
+    pub perceived_amount: Option<Decimal>,
+    pub collectible_amount: Option<Decimal>,
+    pub exchange_rate: Option<ExchangeRate>,
+}
+
+/// Perception receipt (document type 40).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Perception {
+    pub id: String,
+    pub issue_date: Date,
+    pub issue_time: Option<String>,
+    pub company: Company,
+    pub provider: Client,
+    pub regime: String,
+    pub percent: Decimal,
+    pub perceived_amount: Decimal,
+    pub collected_amount: Decimal,
+    pub observation: Option<String>,
+    pub rounding: Option<Decimal>,
+    pub exceptional_indicator: Option<String>,
+    pub details: Vec<PerceptionDetail>,
+}
+
+/// Summary of reverted withholding/perception receipts (document type RR).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reversion {
     pub xml_id: String,
     pub generation_date: Date,
     pub communication_date: Date,

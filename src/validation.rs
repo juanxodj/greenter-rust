@@ -1,7 +1,7 @@
 use crate::{
     catalog::{Currency, DocumentIdType, DocumentType},
     error::{GreenterError, Result},
-    model::{Invoice, Item, Note},
+    model::{Invoice, Item, Note, Perception, Retention, Reversion},
 };
 use quick_xml::{events::Event, Reader};
 use rust_decimal::Decimal;
@@ -235,6 +235,91 @@ pub fn validate_note(note: &Note) -> Result<()> {
     if !series.as_bytes()[0].eq_ignore_ascii_case(&expected_prefix) {
         return Err(GreenterError::Validation(
             "note reference series is inconsistent with its document type".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_series_prefix(id: &str, prefix: u8) -> Result<()> {
+    let (series, _) = split_document_id(id)?;
+    if !series.as_bytes()[0].eq_ignore_ascii_case(&prefix) {
+        return Err(GreenterError::Validation(format!(
+            "document series must start with {}",
+            prefix as char
+        )));
+    }
+    Ok(())
+}
+
+fn validate_document_reference(id: &str) -> Result<()> {
+    split_document_id(id)?;
+    Ok(())
+}
+
+/// Validates business rules for a withholding receipt.
+pub fn validate_retention(retention: &Retention) -> Result<()> {
+    validate_ruc(&retention.company.ruc)?;
+    validate_client(
+        &retention.provider.document_type,
+        &retention.provider.document_number,
+    )?;
+    validate_series_prefix(&retention.id, b'R')?;
+    if retention.details.is_empty() {
+        return Err(GreenterError::Validation(
+            "retention needs at least one detail".into(),
+        ));
+    }
+    if retention.percent < Decimal::ZERO || retention.retained_amount < Decimal::ZERO {
+        return Err(GreenterError::Validation(
+            "retention percent and amount cannot be negative".into(),
+        ));
+    }
+    for detail in &retention.details {
+        validate_document_reference(&detail.document_id)?;
+    }
+    Ok(())
+}
+
+/// Validates business rules for a perception receipt.
+pub fn validate_perception(perception: &Perception) -> Result<()> {
+    validate_ruc(&perception.company.ruc)?;
+    validate_client(
+        &perception.provider.document_type,
+        &perception.provider.document_number,
+    )?;
+    validate_series_prefix(&perception.id, b'P')?;
+    if perception.details.is_empty() {
+        return Err(GreenterError::Validation(
+            "perception needs at least one detail".into(),
+        ));
+    }
+    if perception.percent < Decimal::ZERO || perception.perceived_amount < Decimal::ZERO {
+        return Err(GreenterError::Validation(
+            "perception percent and amount cannot be negative".into(),
+        ));
+    }
+    for detail in &perception.details {
+        validate_document_reference(&detail.document_id)?;
+    }
+    Ok(())
+}
+
+/// Validates business rules for a reversion summary.
+pub fn validate_reversion(reversion: &Reversion) -> Result<()> {
+    validate_ruc(&reversion.company.ruc)?;
+    if reversion.details.is_empty() {
+        return Err(GreenterError::Validation(
+            "reversion needs at least one detail".into(),
+        ));
+    }
+    if reversion.details.iter().any(|detail| {
+        !matches!(
+            detail.document_type,
+            DocumentType::Withholding | DocumentType::Perception
+        )
+    }) {
+        return Err(GreenterError::Validation(
+            "reversion details must be withholding or perception documents".into(),
         ));
     }
     Ok(())

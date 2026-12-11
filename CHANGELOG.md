@@ -2,6 +2,22 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.4.0] - 2026-12-11
+
+- **Cambio incompatible**: los tipos de retención/percepción a nivel de factura
+  pasan a llamarse `InvoiceRetention` e `InvoicePerception`. Los nuevos
+  `Retention` y `Perception` representan los comprobantes `20` y `40`.
+- Añadidos modelos y XML de retención (`Retention-1`), percepción
+  (`Perception-1`) y resumen de reversiones (`RR`), con validación XSD SUNAT.
+- `send_retention()` y `send_perception()` envían por `sendBill` al endpoint
+  de retención/percepción, con variantes blocking.
+- `send_reversion()` y `get_status_reversion()` usan `sendSummary` y `getStatus`
+  en el endpoint de retención/percepción.
+- La inserción de la firma distingue `ds:Signature` de `cac:Signature`, y los
+  documentos dados de baja incluyen el bloque `cac:Signature` requerido.
+- Validado en BETA: retención `R001-47032977`, percepción `P001-47032977` y dos
+  reversiones (tickets `1797032995721` y `1797032995958`), todas con estado `0`.
+
 ## [0.3.1] - 2026-12-11
 
 - Acepta series numéricas de cuatro dígitos para comprobantes emitidos en

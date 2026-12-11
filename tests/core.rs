@@ -1,9 +1,9 @@
 use greenter::cdr::parse_cdr;
 use greenter::{
     Agent, AllowanceCharge, Client, Company, CreditNoteReason, DebitNoteReason, DespatchReference,
-    Detraccion, Document, DocumentReference, Invoice, Item, Note, NoteKind, PaymentInstallment,
-    PaymentMeans, Perception, PrepaidPayment, Retention, Summary, SummaryDetail, SummaryFree,
-    TaxAffectation, Voided, VoidedDetail,
+    Detraccion, Document, DocumentReference, Invoice, InvoicePerception, InvoiceRetention, Item,
+    Note, NoteKind, PaymentInstallment, PaymentMeans, PrepaidPayment, Summary, SummaryDetail,
+    SummaryFree, TaxAffectation, Voided, VoidedDetail,
 };
 use rust_decimal_macros::dec;
 
@@ -280,7 +280,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
         percent: dec!(12),
         amount: dec!(12),
     })
-    .perception(Perception {
+    .perception(InvoicePerception {
         regime_code: "01".into(),
         percent: dec!(2),
         base_amount: dec!(100),
@@ -303,7 +303,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
         parties().0,
         parties().1,
     )
-    .retention(Retention {
+    .retention(InvoiceRetention {
         regime_code: "01".into(),
         percent: dec!(3),
         base_amount: dec!(100),

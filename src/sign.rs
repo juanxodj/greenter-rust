@@ -107,6 +107,10 @@ fn extract_digest_value(xml: &str) -> Result<String> {
     ))
 }
 
+fn is_xml_signature(name: &[u8]) -> bool {
+    name == b"ds:Signature"
+}
+
 fn insert_signature_in_extension(xml: &str) -> Result<String> {
     let signature_events = extract_signature_events(xml)?;
     if signature_events.is_empty() {
@@ -121,7 +125,7 @@ fn insert_signature_in_extension(xml: &str) -> Result<String> {
     let mut extension_seen = false;
     loop {
         match reader.read_event() {
-            Ok(Event::Start(tag)) if tag.local_name().as_ref() == b"Signature" => {
+            Ok(Event::Start(tag)) if is_xml_signature(tag.name().as_ref()) => {
                 in_signature = 1;
             }
             Ok(Event::Start(_tag)) if in_signature > 0 => {
@@ -166,7 +170,7 @@ fn extract_signature_events(xml: &str) -> Result<Vec<Event<'static>>> {
     let mut depth = 0usize;
     loop {
         match reader.read_event() {
-            Ok(Event::Start(tag)) if depth == 0 && tag.local_name().as_ref() == b"Signature" => {
+            Ok(Event::Start(tag)) if depth == 0 && is_xml_signature(tag.name().as_ref()) => {
                 depth = 1;
                 signature.push(Event::Start(tag.into_owned()));
             }
@@ -200,11 +204,13 @@ mod tests {
 
     #[test]
     fn moves_signature_into_extension_content() {
-        let xml = r#"<Invoice xmlns:ext="urn:ext" xmlns:ds="urn:ds"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><ds:Signature><ds:SignedInfo/></ds:Signature></Invoice>"#;
+        let xml = r#"<Invoice xmlns:ext="urn:ext" xmlns:ds="urn:ds" xmlns:cac="urn:cac"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cac:Signature><cbc:ID>UBL</cbc:ID></cac:Signature><ds:Signature><ds:SignedInfo/></ds:Signature></Invoice>"#;
         let result = insert_signature_in_extension(xml).unwrap();
 
         assert_eq!(result.matches("<ds:Signature").count(), 1);
+        assert_eq!(result.matches("<cac:Signature").count(), 1);
         assert!(result.contains("<ext:ExtensionContent><ds:Signature>"));
+        assert!(result.contains("<cac:Signature><cbc:ID>UBL</cbc:ID></cac:Signature>"));
         assert!(!result.contains("</ext:ExtensionContent></Invoice><ds:Signature>"));
     }
 }

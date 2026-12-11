@@ -1,5 +1,6 @@
 use greenter::{
-    Client, Company, CreditNoteReason, Document, Invoice, Item, Note, NoteKind, Summary,
+    Client, Company, CreditNoteReason, Document, DocumentType, Invoice, Item, Note, NoteKind,
+    Payment, Perception, PerceptionDetail, Retention, RetentionDetail, Reversion, Summary,
     SummaryDetail, SummaryFree, TaxAffectation, Voided, VoidedDetail,
 };
 use rust_decimal_macros::dec;
@@ -93,6 +94,88 @@ fn snapshots_credit_and_debit_notes() {
     .build()
     .unwrap();
     insta::assert_snapshot!("debit_note", debit.xml().unwrap());
+}
+
+#[test]
+fn snapshots_retention_perception_and_reversion() {
+    let retention = Retention {
+        id: "R001-123".into(),
+        issue_date: date(),
+        issue_time: Some("10:30:00".into()),
+        company: company(),
+        provider: client(),
+        regime: "01".into(),
+        percent: dec!(3),
+        retained_amount: dec!(6.30),
+        paid_amount: dec!(203.70),
+        observation: Some("NOTA EXTRA".into()),
+        rounding: None,
+        details: vec![RetentionDetail {
+            document_type: "01".into(),
+            document_id: "F001-1".into(),
+            issue_date: date(),
+            total_amount: dec!(210),
+            currency: "PEN".into(),
+            payments: vec![Payment {
+                number: Some(1),
+                currency: "PEN".into(),
+                amount: dec!(210),
+                date: date(),
+            }],
+            retention_date: Some(date()),
+            retained_amount: Some(dec!(6.30)),
+            payable_amount: Some(dec!(203.70)),
+            exchange_rate: None,
+        }],
+    };
+    insta::assert_snapshot!("retention", retention.xml().unwrap());
+
+    let perception = Perception {
+        id: "P001-1".into(),
+        issue_date: date(),
+        issue_time: Some("10:30:00".into()),
+        company: company(),
+        provider: client(),
+        regime: "01".into(),
+        percent: dec!(2),
+        perceived_amount: dec!(4),
+        collected_amount: dec!(204),
+        observation: None,
+        rounding: None,
+        exceptional_indicator: None,
+        details: vec![PerceptionDetail {
+            document_type: "01".into(),
+            document_id: "F001-1".into(),
+            issue_date: date(),
+            total_amount: dec!(200),
+            currency: "PEN".into(),
+            collections: vec![Payment {
+                number: None,
+                currency: "PEN".into(),
+                amount: dec!(200),
+                date: date(),
+            }],
+            perception_date: Some(date()),
+            perceived_amount: Some(dec!(4)),
+            collectible_amount: Some(dec!(204)),
+            exchange_rate: None,
+        }],
+    };
+    insta::assert_snapshot!("perception", perception.xml().unwrap());
+
+    let reversion = Reversion {
+        xml_id: "20261211-001".into(),
+        generation_date: date(),
+        communication_date: date(),
+        company: company(),
+        details: vec![VoidedDetail {
+            document_type: DocumentType::Withholding,
+            serie: "R001".into(),
+            correlativo: 123,
+            reason: "ERROR DE SISTEMA".into(),
+        }],
+    };
+    insta::assert_snapshot!("reversion", reversion.xml().unwrap());
 }
 
 #[test]
