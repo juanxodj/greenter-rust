@@ -265,10 +265,16 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
 - [ ] **Descuentos y cargos globales que afectan la base**: con un descuento
   código `02`, recalcular la base y el IGV global, y cuadrar
   `TaxInclusiveAmount`, `AllowanceTotalAmount` y `PayableAmount`.
-- [ ] **Resumen diario (RC) completo**: hoy emite siempre IGV e
-  `InstructionID 01`. Soportar montos exonerados (02), inafectos (03), de
+- [ ] **Resumen diario (RC) completo**: soportar montos exonerados (02), inafectos (03), de
   exportación (04) y gratuitos (05); ISC, ICBPER y otros tributos; y la
   `BillingReference` obligatoria para las notas 07/08 dentro del resumen.
+  Implementado y validado con XSD SUNAT 2.0. Caso mixto sin gratuitas y
+  nota vinculada: BETA `RC-20261211-92`, ticket `1797025119007`, CDR `0`.
+  Pendiente resolver la aceptación de gratuitas: BETA rechazó `05` (XSL
+  `2256`, ticket `1797025089452`) y `06` (catálogo 11 `2256`, ticket
+  `1797025160469`), pese a que la guía 2018 define `05` y el XSL de
+  17/11/2026 permite `06`–`09` tras MIGE-II. No marcar completo hasta
+  contrastar el catálogo/regla vigente y obtener un CDR `0` para gratuitas.
 
 ### R3 — Menores
 

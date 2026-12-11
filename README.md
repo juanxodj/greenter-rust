@@ -33,6 +33,19 @@ este test. Para repetirlo con el paquete XSD 2.1 publicado por SUNAT, extrae
 `GREENTER_UBL_XSD_DIR` a `Archivos XSD/2.1`, que contiene `maindoc/` y
 `common/`. El ZIP XSL de SUNAT es distinto del ZIP XSD y sus hojas de
 validación necesitan recursos `local:///` que no vienen en ese ZIP.
+Las cinco guías de factura, boleta, notas y resumen diario están en
+[`docs/sunat/`](docs/sunat/). El resumen RC usa UBL 2.0: configura
+`GREENTER_SUNAT_20_XSD_DIR` con la ruta externa `Archivos XSD/2.0`
+para validar su test contra `UBLPE-SummaryDocuments-1.0.xsd`.
+`SummaryDetail` permite pagos `01`–`05`, referencias a boletas/tickets
+en notas, ISC, ICBPER y otros tributos. El código gratuito predeterminado
+es `05` (guía 2018); `free_payment_code` permite seleccionar `06`–`09`
+según la normativa posterior. En BETA (11/12/2026) el código `05` fue
+rechazado por regla XSL y el `06` por catálogo 11: no se ha confirmado
+la aceptación de operaciones gratuitas dentro de RC. Un resumen mixto
+sin el importe gratuito sí obtuvo CDR `0`. El ejemplo `summary` permite
+repetirlo con `GREENTER_SUMMARY_R2=1` y un `GREENTER_SUMMARY_ID` nuevo;
+`GREENTER_SUMMARY_FREE=1` añade el caso gratuito aún incompatible.
 Los casos de exonerados, gratuitos y notas sobre boletas se contrastan con
 los [ejemplos de Greenter PHP](https://github.com/thegreenter/demo/tree/master/examples).
 Para probarlos manualmente contra SUNAT BETA se incluye

@@ -116,6 +116,16 @@ fn snapshots_summary_and_voided() {
             taxable: dec!(100),
             igv: dec!(18),
             igv_percent: dec!(18),
+            exonerated: dec!(0),
+            unaffected: dec!(0),
+            exported: dec!(0),
+            free: dec!(0),
+            free_payment_code: None,
+            isc: dec!(0),
+            icbper: dec!(0),
+            other_taxes: dec!(0),
+            other_charges: dec!(0),
+            reference: None,
         }],
     };
     insta::assert_snapshot!("summary", summary.xml().unwrap());

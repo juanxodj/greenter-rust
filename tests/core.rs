@@ -804,6 +804,16 @@ fn generates_summary_and_voided_documents() {
             taxable: dec!(100),
             igv: dec!(18),
             igv_percent: dec!(18),
+            exonerated: dec!(0),
+            unaffected: dec!(0),
+            exported: dec!(0),
+            free: dec!(0),
+            free_payment_code: None,
+            isc: dec!(0),
+            icbper: dec!(0),
+            other_taxes: dec!(0),
+            other_charges: dec!(0),
+            reference: None,
         }],
     };
     let summary_xml = summary.xml().unwrap();
@@ -830,4 +840,98 @@ fn generates_summary_and_voided_documents() {
     assert!(voided_xml.contains("<sac:VoidedDocumentsLine>"));
     assert!(voided_xml.contains("<sac:DocumentSerialID>F001</sac:DocumentSerialID>"));
     assert_eq!(voided.filename(), "10703410001-RA-20261211-1");
+}
+
+#[test]
+fn summary_emits_all_payments_taxes_and_note_reference() {
+    let mut detail = SummaryDetail {
+        document_type: "07".into(),
+        id: "BC01-2".into(),
+        customer_document_type: Some("1".into()),
+        customer_document_number: Some("99999999".into()),
+        customer_name: None,
+        status: "1".into(),
+        total: dec!(143.50),
+        taxable: dec!(100),
+        igv: dec!(18),
+        igv_percent: dec!(18),
+        exonerated: dec!(10),
+        unaffected: dec!(5),
+        exported: dec!(2),
+        free: dec!(20),
+        free_payment_code: None,
+        isc: dec!(3),
+        icbper: dec!(1),
+        other_taxes: dec!(0.50),
+        other_charges: dec!(4),
+        reference: Some(DocumentReference {
+            id: "B001-1".into(),
+            document_type: "03".into(),
+        }),
+    };
+    let summary = Summary {
+        xml_id: "20261211-3".into(),
+        generation_date: NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
+        summary_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        currency: "PEN".into(),
+        company: parties().0,
+        details: vec![detail.clone()],
+    };
+    let xml = summary.xml().unwrap();
+    assert!(xml.contains("<cbc:ReferenceDate>2026-12-11</cbc:ReferenceDate><cbc:IssueDate>2026-12-12</cbc:IssueDate>"));
+    let reference = xml.find("<cac:BillingReference>").unwrap();
+    assert!(reference < xml.find("<cac:Status>").unwrap());
+    assert!(xml.contains("<cbc:ID>B001-1</cbc:ID><cbc:DocumentTypeCode>03</cbc:DocumentTypeCode>"));
+    for (code, amount) in [
+        ("01", "100.00"),
+        ("02", "10.00"),
+        ("03", "5.00"),
+        ("04", "2.00"),
+        ("05", "20.00"),
+    ] {
+        assert!(xml.contains(&format!("<cbc:PaidAmount currencyID=\"PEN\">{amount}</cbc:PaidAmount><cbc:InstructionID>{code}</cbc:InstructionID>")));
+    }
+    for code in ["1000", "2000", "7152", "9999"] {
+        assert!(xml.contains(&format!("<cbc:ID>{code}</cbc:ID>")));
+    }
+    assert!(xml.find("<cac:AllowanceCharge>").unwrap() < xml.find("<cac:TaxTotal>").unwrap());
+    detail.free_payment_code = Some("06".into());
+    assert!(Summary {
+        details: vec![detail.clone()],
+        ..summary.clone()
+    }
+    .xml()
+    .unwrap()
+    .contains("<cbc:InstructionID>06</cbc:InstructionID>"));
+    detail.free_payment_code = None;
+    detail.reference = None;
+    assert!(Summary {
+        details: vec![detail.clone()],
+        ..summary.clone()
+    }
+    .xml()
+    .is_err());
+    detail.reference = Some(DocumentReference {
+        id: "F001-1".into(),
+        document_type: "01".into(),
+    });
+    assert!(Summary {
+        details: vec![detail],
+        ..summary.clone()
+    }
+    .xml()
+    .is_err());
+
+    #[cfg(feature = "xsd")]
+    if let Ok(directory) = std::env::var("GREENTER_SUNAT_20_XSD_DIR") {
+        let xml = xml.replace(
+            "<ext:ExtensionContent/>",
+            "<ext:ExtensionContent><test:Placeholder xmlns:test=\"urn:greenter:test\"/></ext:ExtensionContent>",
+        );
+        greenter::validation::validate_xsd(
+            &xml,
+            &format!("{directory}/maindoc/UBLPE-SummaryDocuments-1.0.xsd"),
+        )
+        .unwrap();
+    }
 }

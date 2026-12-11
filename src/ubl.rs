@@ -952,20 +952,82 @@ impl Document for Summary {
         format!("{}-RC-{}", self.company.ruc, self.xml_id)
     }
     fn xml(&self) -> Result<String> {
-        let details = self.details.iter().enumerate().map(|(index, detail)| {
+        let details = self.details.iter().enumerate().map(|(index, detail)| -> Result<String> {
+            let note = matches!(detail.document_type.code(), "07" | "08");
+            if !matches!(detail.document_type.code(), "03" | "07" | "08") {
+                return Err(crate::error::GreenterError::Validation(
+                    "summary supports only receipts (03) and their notes (07/08)".into(),
+                ));
+            }
+            if note && detail.reference.is_none() {
+                return Err(crate::error::GreenterError::Validation(
+                    "summary credit/debit note requires a billing reference".into(),
+                ));
+            }
+            if let Some(reference) = &detail.reference {
+                if !note || reference.id.trim().is_empty() || !matches!(reference.document_type.as_str(), "03" | "12") {
+                    return Err(crate::error::GreenterError::Validation(
+                        "summary billing reference must be a receipt (03) or ticket (12) for a note".into(),
+                    ));
+                }
+            }
+            let free_code = detail.free_payment_code.as_deref().unwrap_or("05");
+            if !matches!(free_code, "05" | "06" | "07" | "08" | "09") {
+                return Err(crate::error::GreenterError::Validation(
+                    "summary free payment code must be 05, 06, 07, 08 or 09".into(),
+                ));
+            }
+            if [
+                detail.total, detail.taxable, detail.exonerated, detail.unaffected,
+                detail.exported, detail.free, detail.igv, detail.isc,
+                detail.icbper, detail.other_taxes, detail.other_charges,
+            ].iter().any(|amount| amount.is_sign_negative()) {
+                return Err(crate::error::GreenterError::Validation(
+                    "summary amounts cannot be negative".into(),
+                ));
+            }
             let customer = match (&detail.customer_document_number, &detail.customer_document_type) {
                 (Some(number), Some(kind)) => format!("<cac:AccountingCustomerParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>{}</cbc:AdditionalAccountID>{}</cac:AccountingCustomerParty>", e(number), e(kind.code()), detail.customer_name.as_ref().map(|name| format!("<cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party>", e(name))).unwrap_or_default()),
                 _ => String::new(),
             };
-            format!("<sac:SummaryDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><cbc:ID>{}</cbc:ID>{}<cac:Status><cbc:ConditionCode>{}</cbc:ConditionCode></cac:Status><sac:TotalAmount currencyID=\"{}\">{:.2}</sac:TotalAmount><sac:BillingPayment><cbc:PaidAmount currencyID=\"{}\">{:.2}</cbc:PaidAmount><cbc:InstructionID>01</cbc:InstructionID></sac:BillingPayment><cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{:.2}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{:.2}</cbc:TaxAmount><cac:TaxCategory><cbc:Percent>{:.2}</cbc:Percent><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal></sac:SummaryDocumentsLine>",
-                 index + 1, e(detail.document_type.code()), e(&detail.id), customer, e(&detail.status), e(self.currency.code()), detail.total, e(self.currency.code()), detail.taxable, e(self.currency.code()), detail.igv, e(self.currency.code()), detail.igv, detail.igv_percent)
-        }).collect::<String>();
+            let reference = detail.reference.as_ref().map(|r| format!(
+                "<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode></cac:InvoiceDocumentReference></cac:BillingReference>",
+                e(&r.id), e(&r.document_type)
+            )).unwrap_or_default();
+            let currency = e(self.currency.code());
+            let mut payments = String::new();
+            for (code, amount) in [
+                ("01", detail.taxable), ("02", detail.exonerated),
+                ("03", detail.unaffected), ("04", detail.exported), (free_code, detail.free),
+            ] {
+                if code == "01" || !amount.is_zero() {
+                    payments.push_str(&format!("<sac:BillingPayment><cbc:PaidAmount currencyID=\"{currency}\">{amount:.2}</cbc:PaidAmount><cbc:InstructionID>{code}</cbc:InstructionID></sac:BillingPayment>"));
+                }
+            }
+            let charges = if detail.other_charges.is_zero() { String::new() } else {
+                format!("<cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:Amount currencyID=\"{currency}\">{:.2}</cbc:Amount></cac:AllowanceCharge>", detail.other_charges)
+            };
+            let mut taxes = String::new();
+            for (amount, code, name, kind) in [
+                (detail.igv, "1000", "IGV", "VAT"),
+                (detail.isc, "2000", "ISC", "EXC"),
+                (detail.icbper, "7152", "ICBPER", "OTH"),
+                (detail.other_taxes, "9999", "OTROS", "OTH"),
+            ] {
+                if code == "1000" || !amount.is_zero() {
+                    let percent = if code == "1000" { format!("<cbc:Percent>{:.2}</cbc:Percent>", detail.igv_percent) } else { String::new() };
+                    taxes.push_str(&format!("<cac:TaxTotal><cbc:TaxAmount currencyID=\"{currency}\">{amount:.2}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{currency}\">{amount:.2}</cbc:TaxAmount><cac:TaxCategory>{percent}<cac:TaxScheme><cbc:ID>{code}</cbc:ID><cbc:Name>{name}</cbc:Name><cbc:TaxTypeCode>{kind}</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>"));
+                }
+            }
+            Ok(format!("<sac:SummaryDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><cbc:ID>{}</cbc:ID>{customer}{reference}<cac:Status><cbc:ConditionCode>{}</cbc:ConditionCode></cac:Status><sac:TotalAmount currencyID=\"{currency}\">{:.2}</sac:TotalAmount>{payments}{charges}{taxes}</sac:SummaryDocumentsLine>",
+                index + 1, e(detail.document_type.code()), e(&detail.id), e(&detail.status), detail.total))
+        }).collect::<Result<String>>()?;
         let document_id = format!("RC-{}", self.xml_id);
         Ok(format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><SummaryDocuments xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:SummaryDocuments-1" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.0</cbc:UBLVersionID><cbc:CustomizationID>1.1</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:ReferenceDate>{}</cbc:ReferenceDate><cbc:IssueDate>{}</cbc:IssueDate><cac:AccountingSupplierParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>6</cbc:AdditionalAccountID><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>{}</SummaryDocuments>"#,
             document_id,
-            self.generation_date,
             self.summary_date,
+            self.generation_date,
             e(&self.company.ruc),
             e(&self.company.name),
             details

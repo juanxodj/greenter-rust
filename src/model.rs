@@ -592,6 +592,30 @@ pub struct SummaryDetail {
     pub taxable: Decimal,
     pub igv: Decimal,
     pub igv_percent: Decimal,
+    #[serde(default)]
+    pub exonerated: Decimal,
+    #[serde(default)]
+    pub unaffected: Decimal,
+    #[serde(default)]
+    pub exported: Decimal,
+    /// Referential value; not part of `total`.
+    #[serde(default)]
+    pub free: Decimal,
+    /// Free-operation category. Defaults to 05 (2018 guide); the newer XSL
+    /// also defines 06–09, but the service's catalog must support them.
+    #[serde(default)]
+    pub free_payment_code: Option<String>,
+    #[serde(default)]
+    pub isc: Decimal,
+    #[serde(default)]
+    pub icbper: Decimal,
+    #[serde(default)]
+    pub other_taxes: Decimal,
+    #[serde(default)]
+    pub other_charges: Decimal,
+    /// Required for a credit/debit note in an RC; document type 03 or 12.
+    #[serde(default)]
+    pub reference: Option<DocumentReference>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
