@@ -2,7 +2,7 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
-## [Unreleased]
+## [0.1.8] - 2026-12-11
 
 - Facturas y notas se validan también en `xml()`, incluso si se modificaron
   sus campos públicos después de construirse; el envío reutiliza esa ruta.
