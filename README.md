@@ -338,3 +338,18 @@ cargo deny check
 Los ejemplos BETA requieren certificado y credenciales configurados en tiempo
 de ejecución. No se deben usar credenciales reales en tests ni subir
 certificados al repositorio.
+
+## Publicación y CI
+
+Cada pull request y push ejecuta formato, compilación, tests y `cargo-deny`
+para revisar dependencias, licencias y fuentes. La publicación se realiza desde
+GitHub Actions al crear un tag semver:
+
+```bash
+git tag v0.1.5
+git push origin v0.1.5
+```
+
+El repositorio debe tener configurado el secreto
+`CARGO_REGISTRY_TOKEN`. El workflow verifica los tests antes de ejecutar
+`cargo publish`; el tag debe corresponder a la versión de `Cargo.toml`.
