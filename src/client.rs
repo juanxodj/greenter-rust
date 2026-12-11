@@ -2,12 +2,11 @@ use crate::{
     cdr,
     endpoint::SunatEnvironment,
     error::{GreenterError, Result},
-    model::{CdrResponse, Invoice, Note},
+    model::CdrResponse,
     sign::{self, Certificate},
     ubl::Document,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
-use flate2::{write::DeflateEncoder, Compression};
 use quick_xml::escape::escape;
 use quick_xml::{events::Event, Reader};
 use reqwest::{header::CONTENT_TYPE, StatusCode};
@@ -129,18 +128,7 @@ impl Greenter {
             .await?;
         let status = response.status();
         let body = response.text().await?;
-        let parsed = parse_soap_response(&body)?;
-        if !status.is_success() {
-            let (code, message) = parsed.fault.unwrap_or_else(|| (status.to_string(), body));
-            return Err(GreenterError::SoapFault { code, message });
-        }
-        Ok(TicketResult {
-            success: parsed.ticket.is_some(),
-            ticket: parsed.ticket,
-            error: parsed
-                .fault
-                .map(|(code, message)| SunatError { code, message }),
-        })
+        interpret_ticket_response(status, &body, parse_soap_response(&body)?)
     }
     pub async fn get_status(&self, ticket: &str) -> Result<StatusResult> {
         let response = self
@@ -153,22 +141,7 @@ impl Greenter {
             .await?;
         let status = response.status();
         let body = response.text().await?;
-        let parsed = parse_soap_response(&body)?;
-        if !status.is_success() {
-            let (code, message) = parsed.fault.unwrap_or_else(|| (status.to_string(), body));
-            return Err(GreenterError::SoapFault { code, message });
-        }
-        let cdr = parsed
-            .application_response
-            .as_deref()
-            .map(cdr::read_cdr_zip)
-            .transpose()?;
-        Ok(StatusResult {
-            success: parsed.status_code.as_deref() == Some("0"),
-            code: parsed.status_code,
-            message: parsed.status_message,
-            cdr,
-        })
+        interpret_status_response(status, &body, parse_soap_response(&body)?)
     }
     #[cfg(feature = "blocking")]
     pub fn send_blocking<D: Document>(&self, document: &D) -> Result<BillResult> {
@@ -211,20 +184,7 @@ impl Greenter {
             .send()?;
         let status = response.status();
         let body = response.text()?;
-        let parsed = parse_soap_response(&body)?;
-        if !status.is_success() {
-            let (code, message) = parsed
-                .fault
-                .unwrap_or_else(|| (status.to_string(), body.clone()));
-            return Err(GreenterError::SoapFault { code, message });
-        }
-        Ok(TicketResult {
-            success: parsed.ticket.is_some(),
-            ticket: parsed.ticket,
-            error: parsed
-                .fault
-                .map(|(code, message)| SunatError { code, message }),
-        })
+        interpret_ticket_response(status, &body, parse_soap_response(&body)?)
     }
 
     #[cfg(feature = "blocking")]
@@ -238,24 +198,7 @@ impl Greenter {
             .send()?;
         let status = response.status();
         let body = response.text()?;
-        let parsed = parse_soap_response(&body)?;
-        if !status.is_success() {
-            let (code, message) = parsed
-                .fault
-                .unwrap_or_else(|| (status.to_string(), body.clone()));
-            return Err(GreenterError::SoapFault { code, message });
-        }
-        let cdr = parsed
-            .application_response
-            .as_deref()
-            .map(cdr::read_cdr_zip)
-            .transpose()?;
-        Ok(StatusResult {
-            success: parsed.status_code.as_deref() == Some("0"),
-            code: parsed.status_code,
-            message: parsed.status_message,
-            cdr,
-        })
+        interpret_status_response(status, &body, parse_soap_response(&body)?)
     }
 }
 
@@ -302,12 +245,6 @@ impl GreenterBuilder {
 }
 
 fn zip_xml(filename: &str, xml: &[u8]) -> Result<Vec<u8>> {
-    let mut output = Vec::new();
-    {
-        let mut encoder = DeflateEncoder::new(&mut output, Compression::default());
-        encoder.write_all(xml)?;
-        let _ = encoder.finish()?;
-    }
     // ZIP's central directory is required by SUNAT. Use zip crate for the container.
     let mut cursor = std::io::Cursor::new(Vec::new());
     {
@@ -361,6 +298,50 @@ fn interpret_bill_response(
     Err(GreenterError::Cdr(
         "SUNAT response has no applicationResponse".into(),
     ))
+}
+
+fn interpret_ticket_response(
+    status: StatusCode,
+    body: &str,
+    parsed: SoapResponse,
+) -> Result<TicketResult> {
+    if !status.is_success() {
+        let (code, message) = parsed
+            .fault
+            .unwrap_or_else(|| (status.to_string(), body.to_owned()));
+        return Err(GreenterError::SoapFault { code, message });
+    }
+    Ok(TicketResult {
+        success: parsed.ticket.is_some(),
+        ticket: parsed.ticket,
+        error: parsed
+            .fault
+            .map(|(code, message)| SunatError { code, message }),
+    })
+}
+
+fn interpret_status_response(
+    status: StatusCode,
+    body: &str,
+    parsed: SoapResponse,
+) -> Result<StatusResult> {
+    if !status.is_success() {
+        let (code, message) = parsed
+            .fault
+            .unwrap_or_else(|| (status.to_string(), body.to_owned()));
+        return Err(GreenterError::SoapFault { code, message });
+    }
+    let cdr = parsed
+        .application_response
+        .as_deref()
+        .map(cdr::read_cdr_zip)
+        .transpose()?;
+    Ok(StatusResult {
+        success: parsed.status_code.as_deref() == Some("0"),
+        code: parsed.status_code,
+        message: parsed.status_message,
+        cdr,
+    })
 }
 
 fn parse_soap_response(body: &str) -> Result<SoapResponse> {
@@ -458,6 +439,3 @@ mod tests {
         );
     }
 }
-
-#[allow(dead_code)]
-fn _document_types(_: &Invoice, _: &Note) {}

@@ -4,6 +4,10 @@ use openssl::{
     pkey::{PKey, Private},
     x509::X509,
 };
+use quick_xml::{
+    events::{BytesEnd, Event},
+    Reader, Writer,
+};
 
 pub enum Certificate {
     Pem { key: PKey<Private>, cert: X509 },
@@ -60,33 +64,100 @@ pub fn sign_xml(xml: &str, certificate: &Certificate) -> Result<String> {
     let signed = signer
         .sign_xml(xml)
         .map_err(|e| GreenterError::Signature(e.to_string()))?;
-    let start = signed
-        .find("<ds:Signature")
-        .ok_or_else(|| GreenterError::Signature("signature element was not generated".into()))?;
-    let end_marker = "</ds:Signature>";
-    let end = signed[start..]
-        .find(end_marker)
-        .map(|offset| start + offset + end_marker.len())
-        .ok_or_else(|| GreenterError::Signature("signature element is not closed".into()))?;
-    let signature = &signed[start..end];
-    let without_signature = format!("{}{}", &signed[..start], &signed[end..]);
-    if let Some(position) = without_signature.find("<ext:ExtensionContent/>") {
-        let extension = "<ext:ExtensionContent/>";
-        return Ok(format!(
-            "{}{}{}",
-            &without_signature[..position],
-            format!("<ext:ExtensionContent>{signature}</ext:ExtensionContent>"),
-            &without_signature[position + extension.len()..]
+    insert_signature_in_extension(&signed)
+}
+
+fn insert_signature_in_extension(xml: &str) -> Result<String> {
+    let signature_events = extract_signature_events(xml)?;
+    if signature_events.is_empty() {
+        return Err(GreenterError::Signature(
+            "signature element was not generated".into(),
         ));
     }
-    let opening = "<ext:ExtensionContent>";
-    let position = without_signature
-        .find(opening)
-        .ok_or_else(|| GreenterError::Xml("UBL extension content is missing".into()))?;
-    Ok(format!(
-        "{}{}{}",
-        &without_signature[..position + opening.len()],
-        signature,
-        &without_signature[position + opening.len()..]
-    ))
+
+    let mut reader = Reader::from_str(xml);
+    let mut writer = Writer::new(Vec::new());
+    let mut in_signature = 0usize;
+    let mut extension_seen = false;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(tag)) if tag.local_name().as_ref() == b"Signature" => {
+                in_signature = 1;
+            }
+            Ok(Event::Start(_tag)) if in_signature > 0 => {
+                in_signature += 1;
+            }
+            Ok(Event::End(_)) if in_signature > 0 => {
+                in_signature -= 1;
+            }
+            Ok(Event::Start(tag)) if tag.local_name().as_ref() == b"ExtensionContent" => {
+                writer.write_event(Event::Start(tag.into_owned()))?;
+                for event in &signature_events {
+                    writer.write_event(event.clone())?;
+                }
+                extension_seen = true;
+            }
+            Ok(Event::Empty(tag)) if tag.local_name().as_ref() == b"ExtensionContent" => {
+                let name = String::from_utf8_lossy(tag.name().as_ref()).into_owned();
+                writer.write_event(Event::Start(tag.into_owned()))?;
+                for event in &signature_events {
+                    writer.write_event(event.clone())?;
+                }
+                writer.write_event(Event::End(BytesEnd::new(name)))?;
+                extension_seen = true;
+            }
+            Ok(Event::Eof) => break,
+            Ok(event) if in_signature == 0 => writer.write_event(event.into_owned())?,
+            Ok(_) => {}
+            Err(error) => return Err(GreenterError::Xml(error.to_string())),
+        }
+    }
+    if !extension_seen {
+        return Err(GreenterError::Xml(
+            "UBL extension content is missing".into(),
+        ));
+    }
+    String::from_utf8(writer.into_inner()).map_err(|error| GreenterError::Xml(error.to_string()))
+}
+
+fn extract_signature_events(xml: &str) -> Result<Vec<Event<'static>>> {
+    let mut reader = Reader::from_str(xml);
+    let mut signature = Vec::new();
+    let mut depth = 0usize;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(tag)) if depth == 0 && tag.local_name().as_ref() == b"Signature" => {
+                depth = 1;
+                signature.push(Event::Start(tag.into_owned()));
+            }
+            Ok(Event::Start(tag)) if depth > 0 => {
+                depth += 1;
+                signature.push(Event::Start(tag.into_owned()));
+            }
+            Ok(Event::End(tag)) if depth > 0 => {
+                signature.push(Event::End(tag.into_owned()));
+                depth -= 1;
+            }
+            Ok(Event::Eof) => break,
+            Ok(event) if depth > 0 => signature.push(event.into_owned()),
+            Ok(_) => {}
+            Err(error) => return Err(GreenterError::Xml(error.to_string())),
+        }
+    }
+    Ok(signature)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::insert_signature_in_extension;
+
+    #[test]
+    fn moves_signature_into_extension_content() {
+        let xml = r#"<Invoice xmlns:ext="urn:ext" xmlns:ds="urn:ds"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><ds:Signature><ds:SignedInfo/></ds:Signature></Invoice>"#;
+        let result = insert_signature_in_extension(xml).unwrap();
+
+        assert_eq!(result.matches("<ds:Signature").count(), 1);
+        assert!(result.contains("<ext:ExtensionContent><ds:Signature>"));
+        assert!(!result.contains("</ext:ExtensionContent></Invoice><ds:Signature>"));
+    }
 }

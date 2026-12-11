@@ -121,3 +121,76 @@ reales incluidas en el código.
 SUNAT success: true
 CDR 0: La Factura numero F001-1, ha sido aceptada
 ```
+
+## Backlog de mejoras (análisis 2026-12-11)
+
+Ordenado por prioridad. Cada ítem debe cerrarse con test y, si afecta el XML,
+con una prueba en BETA.
+
+### P1 — Correcciones funcionales (afectan la aceptación en SUNAT)
+
+- [x] **Afectación IGV por ítem**: `TaxExemptionReasonCode` está fijo en `10` y la
+  categoría global en `S`/`1000 IGV` (`src/ubl.rs`, `lines` y `header`). Integrar
+  `TaxAffectation` en `Item` y emitir la categoría y el tributo correctos
+  (gravado 10, exonerado 20/`9997`, inafecto 30/`9998`, exportación 40/`9995`,
+  gratuito/`9996`), con un `TaxSubtotal` global por cada tipo de tributo.
+- [x] **Motivo de nota de crédito/débito**: `DiscrepancyResponse/ResponseCode` está
+  fijo en `01`. Usar `CreditNoteReason` / `DebitNoteReason` en `Note`.
+- [x] **Montos con `Decimal`**: migrar de `f64` a `rust_decimal`, redondear por línea
+  antes de sumar y evitar descuadres de céntimos entre líneas y totales.
+- [x] **Coherencia de totales**:
+  - La cuota `FormaPago=Contado` usa `subtotal + tax`; debe coincidir con
+    `PayableAmount` (ISC, ICBPER, cargos, descuentos y anticipos).
+  - `TaxTotal/TaxAmount` de cada línea debe incluir ISC, ICBPER y otros tributos,
+    no solo el IGV.
+- [x] **Comportamiento igual en async y blocking**: si llega un HTTP 200 con fault y
+  sin `applicationResponse`, `send_blocking` devuelve `Err(Cdr)` mientras que
+  `send` devuelve `BillResult { error }`. Alinear y añadir un test.
+- [x] **Posible panic con la feature `blocking`**: `Greenter` crea siempre un
+  `reqwest::blocking::Client`; si se construye o destruye dentro de tokio, puede
+  hacer panic. Crearlo en perezoso o separar los clientes async y blocking.
+
+### P2 — Refactor y deuda técnica
+
+- [ ] Unificar el código duplicado de `send`, `send_summary` y `get_status` (async y
+  blocking) en helpers compartidos (`build_request` / `interpret_response`).
+- [x] Reemplazar `header()` (27 argumentos) por un struct de contexto.
+- [ ] Reemplazar los `format!` gigantes y `.replace("</Invoice>", …)` por un
+  writer XML estructurado (`quick_xml::Writer`).
+- [x] Insertar la firma en `ext:ExtensionContent` sin búsquedas de texto
+  (`src/sign.rs`).
+- [x] Eliminar el `DeflateEncoder` muerto de `zip_xml` (`src/client.rs`).
+- [x] Eliminar el stub `_document_types` de `src/client.rs`.
+- [ ] `cdr_service()`: devuelve la URL de producción para todos los entornos y no
+  se usa. Implementar `getStatusCdr` (consulta de CDR) o eliminarlo.
+- [ ] Usar los catálogos tipados (`DocumentType`, `DocumentIdType`, `Currency`,
+  `OperationType`, `PaymentMethod`) en los modelos en lugar de `String`.
+- [x] Resolver los avisos de clippy (`format!` dentro de `format!`,
+  `too_many_arguments`).
+- [ ] Añadir `cargo clippy -D warnings` al CI.
+
+### P3 — Validación de negocio
+
+- [ ] RUC del emisor: 11 dígitos y dígito verificador.
+- [ ] Formato de serie-correlativo (`F001-1`, `B001-1`, etc.) y coherencia entre la
+  serie y el tipo de documento (F → factura, B → boleta).
+- [ ] Boleta de más de S/700: exigir que el cliente esté identificado.
+- [ ] Notas: validar que el tipo y la serie de `reference_id` sean coherentes.
+- [ ] Ampliar `sunat_error_description` con el catálogo oficial de errores y
+  observaciones (hoy tiene 10 códigos).
+
+### P4 — Tests
+
+- [ ] Snapshots del XML generado para factura, boleta, NC, ND, resumen y baja.
+- [ ] Tests de totales con descuentos, cargos, anticipos, ISC, ICBPER y
+  afectaciones mixtas.
+- [ ] Tests de `Summary` y `Voided`.
+- [ ] Tests de parseo de faults SOAP y de las respuestas de `getStatus` (98, 99, 0).
+
+### P5 — Housekeeping
+
+- [ ] Añadir el archivo `LICENSE` (MIT, declarado en `Cargo.toml`).
+- [ ] Mover los XML firmados de prueba de la raíz a un directorio ignorado
+  (p. ej. `out/`).
+- [ ] Documentar el entorno por defecto (`Homologation`) o cambiarlo a `Beta`.
+- [ ] Corregir la ruta antigua `/Volumes/HDD/...` en la sección "Completado".

@@ -382,35 +382,66 @@ fn lines(items: &[Item], line_tag: &str, quantity_tag: &str, currency: &str) -> 
         line
     }).collect()
 }
-fn header(
-    id: &str,
-    date: &str,
-    company: &crate::model::Company,
-    client: &crate::model::Client,
-    currency: &str,
-    items: &[Item],
-    document_type: &str,
-    operation_type: &str,
-    issue_time: Option<&str>,
+struct HeaderContext<'a> {
+    id: &'a str,
+    date: &'a str,
+    company: &'a crate::model::Company,
+    client: &'a crate::model::Client,
+    currency: &'a str,
+    items: &'a [Item],
+    document_type: &'a str,
+    operation_type: &'a str,
+    issue_time: Option<&'a str>,
     due_date: Option<String>,
-    legends: &[Legend],
-    observation: Option<&str>,
-    charges: &[AllowanceCharge],
-    discounts: &[AllowanceCharge],
-    installments: &[PaymentInstallment],
-    prepaid: &[PrepaidPayment],
-    document_references: &[DocumentReference],
-    order_reference: Option<&str>,
-    despatches: &[DespatchReference],
-    payment_means: Option<&PaymentMeans>,
-    detraccion: Option<&Detraccion>,
-    perception: Option<&Perception>,
-    retention: Option<&Retention>,
-    delivery_address: Option<&crate::model::Address>,
-    incoterm: Option<&str>,
-    sales_agent: Option<&crate::model::Agent>,
-    extra: &str,
-) -> String {
+    legends: &'a [Legend],
+    observation: Option<&'a str>,
+    charges: &'a [AllowanceCharge],
+    discounts: &'a [AllowanceCharge],
+    installments: &'a [PaymentInstallment],
+    prepaid: &'a [PrepaidPayment],
+    document_references: &'a [DocumentReference],
+    order_reference: Option<&'a str>,
+    despatches: &'a [DespatchReference],
+    payment_means: Option<&'a PaymentMeans>,
+    detraccion: Option<&'a Detraccion>,
+    perception: Option<&'a Perception>,
+    retention: Option<&'a Retention>,
+    delivery_address: Option<&'a crate::model::Address>,
+    incoterm: Option<&'a str>,
+    sales_agent: Option<&'a crate::model::Agent>,
+    extra: &'a str,
+}
+
+fn header(context: HeaderContext<'_>) -> String {
+    let HeaderContext {
+        id,
+        date,
+        company,
+        client,
+        currency,
+        items,
+        document_type,
+        operation_type,
+        issue_time,
+        due_date,
+        legends,
+        observation,
+        charges,
+        discounts,
+        installments,
+        prepaid,
+        document_references,
+        order_reference,
+        despatches,
+        payment_means,
+        detraccion,
+        perception,
+        retention,
+        delivery_address,
+        incoterm,
+        sales_agent,
+        extra,
+    } = context;
     let (subtotal, tax, _) = totals(items);
     let other_taxes = other_tax_total(items);
     let charge_total = adjustment_total(charges);
@@ -485,6 +516,7 @@ fn header(
     let payment_details =
         payment_extras(payment_means, detraccion, perception, retention, currency);
     let delivery_details = delivery_extras(delivery_address, incoterm, sales_agent);
+    let payment_and_delivery = format!("{delivery_details}{payment_details}{payment_terms}");
     let optional = format!(
         "{}{}{}{}",
         issue_time
@@ -527,7 +559,7 @@ fn header(
         extra,
         party(company),
         client_party(client),
-            format!("{delivery_details}{payment_details}{payment_terms}"),
+         payment_and_delivery,
          allowance_charges(charges, discounts, currency),
          e(currency),
           money(tax + other_taxes),
@@ -553,36 +585,37 @@ impl Document for Invoice {
     }
     fn xml(&self) -> Result<String> {
         let date = self.issue_date.format("%Y-%m-%d").to_string();
-        Ok(header(
-            &self.id,
-            &date,
-            &self.company,
-            &self.client,
-            &self.currency,
-            &self.items,
-            &self.document_type,
-            &self.operation_type,
-            self.issue_time.as_deref(),
-            self.due_date
+        Ok(header(HeaderContext {
+            id: &self.id,
+            date: &date,
+            company: &self.company,
+            client: &self.client,
+            currency: &self.currency,
+            items: &self.items,
+            document_type: &self.document_type,
+            operation_type: &self.operation_type,
+            issue_time: self.issue_time.as_deref(),
+            due_date: self
+                .due_date
                 .map(|date| date.format("%Y-%m-%d").to_string()),
-            &self.legends,
-            self.observation.as_deref(),
-            &self.charges,
-            &self.discounts,
-            &self.installments,
-            &self.prepaid_payments,
-            &self.references,
-            self.order_reference.as_deref(),
-            &self.despatches,
-            self.payment_means.as_ref(),
-            self.detraccion.as_ref(),
-            self.perception.as_ref(),
-            self.retention.as_ref(),
-            self.delivery_address.as_ref(),
-            self.incoterm.as_deref(),
-            self.sales_agent.as_ref(),
-            "",
-        ))
+            legends: &self.legends,
+            observation: self.observation.as_deref(),
+            charges: &self.charges,
+            discounts: &self.discounts,
+            installments: &self.installments,
+            prepaid: &self.prepaid_payments,
+            document_references: &self.references,
+            order_reference: self.order_reference.as_deref(),
+            despatches: &self.despatches,
+            payment_means: self.payment_means.as_ref(),
+            detraccion: self.detraccion.as_ref(),
+            perception: self.perception.as_ref(),
+            retention: self.retention.as_ref(),
+            delivery_address: self.delivery_address.as_ref(),
+            incoterm: self.incoterm.as_deref(),
+            sales_agent: self.sales_agent.as_ref(),
+            extra: "",
+        }))
     }
 }
 impl Document for Note {
@@ -604,35 +637,35 @@ impl Document for Note {
         };
         let extra = format!("<cac:DiscrepancyResponse><cbc:ReferenceID>{}</cbc:ReferenceID><cbc:ResponseCode>{}</cbc:ResponseCode><cbc:Description>{}</cbc:Description></cac:DiscrepancyResponse><cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode></cac:InvoiceDocumentReference></cac:BillingReference>",
             e(&self.reference_id), self.reason_code.code(), e(&self.reason), e(&self.reference_id), e(&self.reference_type));
-        Ok(header(
-            &self.id,
-            &date,
-            &self.company,
-            &self.client,
-            &self.currency,
-            &self.items,
-            code,
-            &self.operation_type,
-            self.issue_time.as_deref(),
-            None,
-            &self.legends,
-            self.observation.as_deref(),
-            &self.charges,
-            &self.discounts,
-            &self.installments,
-            &self.prepaid_payments,
-            &self.references,
-            self.order_reference.as_deref(),
-            &self.despatches,
-            self.payment_means.as_ref(),
-            self.detraccion.as_ref(),
-            self.perception.as_ref(),
-            self.retention.as_ref(),
-            self.delivery_address.as_ref(),
-            self.incoterm.as_deref(),
-            self.sales_agent.as_ref(),
-            &extra,
-        ))
+        Ok(header(HeaderContext {
+            id: &self.id,
+            date: &date,
+            company: &self.company,
+            client: &self.client,
+            currency: &self.currency,
+            items: &self.items,
+            document_type: code,
+            operation_type: &self.operation_type,
+            issue_time: self.issue_time.as_deref(),
+            due_date: None,
+            legends: &self.legends,
+            observation: self.observation.as_deref(),
+            charges: &self.charges,
+            discounts: &self.discounts,
+            installments: &self.installments,
+            prepaid: &self.prepaid_payments,
+            document_references: &self.references,
+            order_reference: self.order_reference.as_deref(),
+            despatches: &self.despatches,
+            payment_means: self.payment_means.as_ref(),
+            detraccion: self.detraccion.as_ref(),
+            perception: self.perception.as_ref(),
+            retention: self.retention.as_ref(),
+            delivery_address: self.delivery_address.as_ref(),
+            incoterm: self.incoterm.as_deref(),
+            sales_agent: self.sales_agent.as_ref(),
+            extra: &extra,
+        }))
     }
 }
 
@@ -648,9 +681,10 @@ impl Document for Voided {
             "<sac:VoidedDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><sac:DocumentSerialID>{}</sac:DocumentSerialID><sac:DocumentNumberID>{}</sac:DocumentNumberID><sac:VoidReasonDescription>{}</sac:VoidReasonDescription></sac:VoidedDocumentsLine>",
             index + 1, e(&detail.document_type), e(&detail.serie), detail.correlativo, e(&detail.reason)
         )).collect::<String>();
+        let document_id = format!("RA-{}", self.xml_id);
         Ok(format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><VoidedDocuments xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:VoidedDocuments-1" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.0</cbc:UBLVersionID><cbc:CustomizationID>1.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:ReferenceDate>{}</cbc:ReferenceDate><cbc:IssueDate>{}</cbc:IssueDate><cac:AccountingSupplierParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>6</cbc:AdditionalAccountID><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>{}</VoidedDocuments>"#,
-            format!("RA-{}", self.xml_id),
+            document_id,
             self.generation_date,
             self.communication_date,
             e(&self.company.ruc),
@@ -676,9 +710,10 @@ impl Document for Summary {
             format!("<sac:SummaryDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><cbc:ID>{}</cbc:ID>{}<cac:Status><cbc:ConditionCode>{}</cbc:ConditionCode></cac:Status><sac:TotalAmount currencyID=\"{}\">{:.2}</sac:TotalAmount><sac:BillingPayment><cbc:PaidAmount currencyID=\"{}\">{:.2}</cbc:PaidAmount><cbc:InstructionID>01</cbc:InstructionID></sac:BillingPayment><cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{:.2}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{:.2}</cbc:TaxAmount><cac:TaxCategory><cbc:Percent>{:.2}</cbc:Percent><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal></sac:SummaryDocumentsLine>",
                 index + 1, e(&detail.document_type), e(&detail.id), customer, e(&detail.status), e(&self.currency), detail.total, e(&self.currency), detail.taxable, e(&self.currency), detail.igv, e(&self.currency), detail.igv, detail.igv_percent)
         }).collect::<String>();
+        let document_id = format!("RC-{}", self.xml_id);
         Ok(format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><SummaryDocuments xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:SummaryDocuments-1" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.0</cbc:UBLVersionID><cbc:CustomizationID>1.1</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:ReferenceDate>{}</cbc:ReferenceDate><cbc:IssueDate>{}</cbc:IssueDate><cac:AccountingSupplierParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>6</cbc:AdditionalAccountID><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>{}</SummaryDocuments>"#,
-            format!("RC-{}", self.xml_id),
+            document_id,
             self.generation_date,
             self.summary_date,
             e(&self.company.ruc),
