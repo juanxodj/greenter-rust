@@ -286,7 +286,8 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
   `1797026372541`, `1797026368495`, `1797026375245` y `1797026377783`).
   No marcar completo hasta obtener un CDR `0` para gratuitas con el
   catálogo definitivo. Reproducir con `scripts/beta-r2.sh` a partir del
-  01/01/2027.
+  01/01/2027. La estructura del RC se valida en CI contra el XSD SUNAT 2.0
+  descargado del release `schemas-2022`.
 
 ### R3 — Menores
 

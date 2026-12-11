@@ -2,6 +2,12 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [Unreleased]
+
+- CI valida también el resumen diario contra el XSD SUNAT 2.0. Los esquemas se
+  descargan del release interno `schemas-2022` con checksum fijo, sin
+  incluirlos en el repositorio ni en la crate.
+
 ## [0.2.2] - 2026-12-11
 
 - Reexporta `Date` y el macro `dec!` para que el ejemplo principal no requiera

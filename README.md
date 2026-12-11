@@ -316,6 +316,10 @@ scripts/beta-r2.sh
 
 El script recorre `free05`–`free09` y muestra el ticket y su estado final.
 
+CI valida los comprobantes contra el esquema UBL 2.1 de OASIS y el resumen
+diario contra el XSD SUNAT 2.0. Los esquemas SUNAT se descargan con checksum
+fijo desde el release interno `schemas-2022` y no forman parte del paquete.
+
 ## API blocking
 
 Activa la feature `blocking`:
