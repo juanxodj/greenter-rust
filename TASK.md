@@ -179,13 +179,13 @@ con una prueba en BETA.
 
 ### P3 — Validación de negocio
 
-- [ ] RUC del emisor: 11 dígitos y dígito verificador.
-- [ ] Formato de serie-correlativo (`F001-1`, `B001-1`, etc.) y coherencia entre la
+- [x] RUC del emisor: 11 dígitos y dígito verificador.
+- [x] Formato de serie-correlativo (`F001-1`, `B001-1`, etc.) y coherencia entre la
   serie y el tipo de documento (F → factura, B → boleta).
-- [ ] Boleta de más de S/700: exigir que el cliente esté identificado.
-- [ ] Notas: validar que el tipo y la serie de `reference_id` sean coherentes.
-- [ ] Ampliar `sunat_error_description` con el catálogo oficial de errores y
-  observaciones (hoy tiene 10 códigos).
+- [x] Boleta de más de S/700: exigir que el cliente esté identificado.
+- [x] Notas: validar que el tipo y la serie de `reference_id` sean coherentes.
+- [x] Ampliar `sunat_error_description` con los principales códigos oficiales
+  de autenticación, archivos, XML, pruebas y validación UBL.
 
 ### P4 — Tests
 

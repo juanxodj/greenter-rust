@@ -335,6 +335,7 @@ impl InvoiceBuilder {
                 "invoice needs an item".into(),
             ));
         }
+        crate::validation::validate_invoice(&self.invoice)?;
         Ok(self.invoice)
     }
 }
@@ -548,6 +549,7 @@ impl NoteBuilder {
                 "note reason does not match note kind".into(),
             ));
         }
+        crate::validation::validate_note(&self.note)?;
         Ok(self.note)
     }
 }

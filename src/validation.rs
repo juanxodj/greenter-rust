@@ -1,5 +1,10 @@
-use crate::error::{GreenterError, Result};
+use crate::{
+    catalog::{DocumentIdType, DocumentType, TaxAffectation},
+    error::{GreenterError, Result},
+    model::{Invoice, Note},
+};
 use quick_xml::{events::Event, Reader};
+use rust_decimal::Decimal;
 
 /// Validates XML well-formedness and the minimum UBL envelope required by SUNAT.
 pub fn validate_document(xml: &str) -> Result<()> {
@@ -44,6 +49,208 @@ pub fn validate_document(xml: &str) -> Result<()> {
     Ok(())
 }
 
+/// Validates a Peruvian RUC, including its SUNAT check digit.
+pub fn validate_ruc(ruc: &str) -> Result<()> {
+    if ruc.len() != 11 || !ruc.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(GreenterError::Validation(
+            "issuer RUC must contain exactly 11 digits".into(),
+        ));
+    }
+
+    let weights = [5u32, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+    let sum: u32 = ruc
+        .bytes()
+        .take(10)
+        .zip(weights)
+        .map(|(digit, weight)| u32::from(digit - b'0') * weight)
+        .sum();
+    let check_digit = (11 - (sum % 11)) % 10;
+    if check_digit != u32::from(ruc.as_bytes()[10] - b'0') {
+        return Err(GreenterError::Validation(
+            "issuer RUC has an invalid check digit".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn split_document_id(id: &str) -> Result<(&str, u64)> {
+    let (series, number) = id.split_once('-').ok_or_else(|| {
+        GreenterError::Validation("document ID must use the SERIES-NUMBER format".into())
+    })?;
+    if series.len() != 4 || !series.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return Err(GreenterError::Validation(
+            "document series must contain four letters or digits".into(),
+        ));
+    }
+    let number = number.parse::<u64>().map_err(|_| {
+        GreenterError::Validation("document number must contain only digits".into())
+    })?;
+    if number == 0 {
+        return Err(GreenterError::Validation(
+            "document number must be greater than zero".into(),
+        ));
+    }
+    Ok((series, number))
+}
+
+fn validate_invoice_id(id: &str, document_type: &DocumentType) -> Result<()> {
+    let (series, _) = split_document_id(id)?;
+    if !series.as_bytes()[0].is_ascii_alphabetic()
+        || !series.as_bytes()[1..].iter().all(u8::is_ascii_digit)
+    {
+        return Err(GreenterError::Validation(
+            "invoice series must contain one letter and three digits".into(),
+        ));
+    }
+    let expected = match document_type {
+        DocumentType::Invoice => 'F',
+        DocumentType::Receipt => 'B',
+        _ => {
+            return Err(GreenterError::Validation(
+                "invoice document type must be Invoice or Receipt".into(),
+            ))
+        }
+    };
+    if !series.as_bytes()[0].eq_ignore_ascii_case(&(expected as u8)) {
+        return Err(GreenterError::Validation(format!(
+            "series {series} is inconsistent with document type {}",
+            document_type.code()
+        )));
+    }
+    Ok(())
+}
+
+fn validate_note_id(id: &str, credit: bool) -> Result<()> {
+    let (series, _) = split_document_id(id)?;
+    if !series.as_bytes()[0].is_ascii_alphabetic()
+        || !series.as_bytes()[1].is_ascii_alphabetic()
+        || !series.as_bytes()[2..].iter().all(u8::is_ascii_digit)
+    {
+        return Err(GreenterError::Validation(
+            "note series must contain two letters and two digits".into(),
+        ));
+    }
+    let expected = if credit { b'C' } else { b'D' };
+    if !series.as_bytes()[0].eq_ignore_ascii_case(&b'F')
+        || !series.as_bytes()[1].eq_ignore_ascii_case(&expected)
+    {
+        let kind = if credit { "credit" } else { "debit" };
+        return Err(GreenterError::Validation(format!(
+            "{kind} note series must start with {}",
+            String::from_utf8_lossy(&[b'F', expected])
+        )));
+    }
+    Ok(())
+}
+
+fn validate_client(client_type: &DocumentIdType, number: &str) -> Result<()> {
+    if number.trim().is_empty() {
+        return Err(GreenterError::Validation(
+            "customer document number cannot be empty when a document type is provided".into(),
+        ));
+    }
+    if matches!(client_type, DocumentIdType::TaxId) && number.len() != 11 {
+        return Err(GreenterError::Validation(
+            "customer RUC must contain 11 digits".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn line_total(item: &crate::model::Item) -> Decimal {
+    let charges: Decimal = item.charges.iter().map(|value| value.amount).sum();
+    let discounts: Decimal = item.discounts.iter().map(|value| value.amount).sum();
+    let subtotal = item.quantity * item.unit_price + charges - discounts;
+    let tax = if matches!(
+        item.tax_affectation,
+        TaxAffectation::Taxed
+            | TaxAffectation::TaxedPrize
+            | TaxAffectation::TaxedDonation
+            | TaxAffectation::TaxedWithdrawal
+            | TaxAffectation::TaxedAdvertising
+            | TaxAffectation::TaxedBonus
+            | TaxAffectation::TaxedEmployeeDelivery
+    ) {
+        subtotal * item.tax_percent / Decimal::from(100)
+    } else {
+        Decimal::ZERO
+    };
+    subtotal
+        + tax
+        + item.isc_amount.unwrap_or_default()
+        + item.icbper_amount.unwrap_or_default()
+        + item.other_tax_amount.unwrap_or_default()
+}
+
+/// Validates business rules that apply before an invoice is serialized.
+pub fn validate_invoice(invoice: &Invoice) -> Result<()> {
+    validate_ruc(&invoice.company.ruc)?;
+    validate_invoice_id(&invoice.id, &invoice.document_type)?;
+    if !matches!(invoice.client.document_type, DocumentIdType::Other) {
+        validate_client(
+            &invoice.client.document_type,
+            &invoice.client.document_number,
+        )?;
+    }
+
+    if matches!(invoice.document_type, DocumentType::Receipt) {
+        let total: Decimal = invoice.items.iter().map(line_total).sum::<Decimal>()
+            + invoice
+                .charges
+                .iter()
+                .map(|value| value.amount)
+                .sum::<Decimal>()
+            - invoice
+                .discounts
+                .iter()
+                .map(|value| value.amount)
+                .sum::<Decimal>()
+            - invoice
+                .prepaid_payments
+                .iter()
+                .map(|value| value.amount)
+                .sum::<Decimal>();
+        if total > Decimal::from(700)
+            && (matches!(invoice.client.document_type, DocumentIdType::Other)
+                || invoice.client.document_number.trim().is_empty())
+        {
+            return Err(GreenterError::Validation(
+                "boleta over S/700 requires an identified customer".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Validates business rules for a credit or debit note.
+pub fn validate_note(note: &Note) -> Result<()> {
+    validate_ruc(&note.company.ruc)?;
+    validate_note_id(
+        &note.id,
+        matches!(note.kind, crate::model::NoteKind::Credit),
+    )?;
+    validate_client(&note.client.document_type, &note.client.document_number)?;
+
+    let expected_prefix = match note.reference_type.as_str() {
+        "01" => b'F',
+        "03" => b'B',
+        _ => {
+            return Err(GreenterError::Validation(
+                "note reference type must be invoice (01) or receipt (03)".into(),
+            ))
+        }
+    };
+    let (series, _) = split_document_id(&note.reference_id)?;
+    if !series.as_bytes()[0].eq_ignore_ascii_case(&expected_prefix)
+        || !series.as_bytes()[1..].iter().all(u8::is_ascii_digit)
+    {
+        return Err(GreenterError::Validation(
+            "note reference series is inconsistent with its document type".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(feature = "xsd")]
 /// Validates an XML document against an XSD schema using libxml2.
 pub fn validate_xsd(xml: &str, schema: &str) -> Result<()> {
@@ -72,10 +279,151 @@ pub fn validate_xsd(xml: &str, schema: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_document;
+    use super::{validate_document, validate_invoice, validate_note, validate_ruc};
+    use crate::{
+        catalog::{DocumentIdType, TaxAffectation},
+        model::{Client, Company, Invoice, Item, Note, NoteKind},
+    };
+    use chrono::NaiveDate;
+    use rust_decimal_macros::dec;
+
+    fn company() -> Company {
+        Company {
+            ruc: "10703410001".into(),
+            name: "DEMO".into(),
+            commercial_name: None,
+            telephone: None,
+            email: None,
+            address: None,
+        }
+    }
+
+    fn item(price: rust_decimal::Decimal) -> Item {
+        Item {
+            description: "ITEM".into(),
+            quantity: dec!(1),
+            unit_code: "NIU".into(),
+            unit_price: price,
+            tax_percent: dec!(18),
+            tax_code: "10".into(),
+            tax_affectation: TaxAffectation::Taxed,
+            product_code: None,
+            gtin: None,
+            sunat_code: None,
+            attributes: vec![],
+            charges: vec![],
+            discounts: vec![],
+            isc_amount: None,
+            icbper_amount: None,
+            other_tax_amount: None,
+        }
+    }
+
+    fn client(document_type: DocumentIdType) -> Client {
+        Client {
+            document_type,
+            document_number: "20000000001".into(),
+            name: "CLIENTE".into(),
+            address: None,
+        }
+    }
+
     #[test]
     fn rejects_malformed_xml() {
         assert!(validate_document("<Invoice>").is_err());
+    }
+
+    #[test]
+    fn validates_ruc_check_digit() {
+        assert!(validate_ruc("10703410001").is_ok());
+        assert!(validate_ruc("10703410002").is_err());
+        assert!(validate_ruc("123").is_err());
+    }
+
+    #[test]
+    fn rejects_inconsistent_invoice_series() {
+        let invoice = Invoice::builder(
+            "B001-1",
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            company(),
+            client(DocumentIdType::TaxId),
+        )
+        .add_item(item(dec!(100)))
+        .build();
+        assert!(invoice.is_err());
+    }
+
+    #[test]
+    fn requires_identified_customer_for_expensive_receipt() {
+        let receipt = Invoice::builder(
+            "B001-1",
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            company(),
+            Client {
+                document_type: DocumentIdType::Other,
+                document_number: String::new(),
+                name: "PUBLICO GENERAL".into(),
+                address: None,
+            },
+        )
+        .boleta()
+        .add_item(item(dec!(700)))
+        .build();
+        assert!(receipt.is_err());
+
+        let identified = Invoice::builder(
+            "B001-2",
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            company(),
+            client(DocumentIdType::NationalId),
+        )
+        .boleta()
+        .add_item(item(dec!(700)))
+        .build();
+        assert!(identified.is_ok());
+    }
+
+    #[test]
+    fn validates_note_reference_type_and_series() {
+        let note = Note::builder(
+            "FC01-1",
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            company(),
+            client(DocumentIdType::TaxId),
+            NoteKind::Credit,
+            "B001-1",
+        )
+        .reason("Corrección")
+        .add_item(item(dec!(100)))
+        .build();
+        assert!(note.is_err());
+
+        let note = Note::builder(
+            "FC01-1",
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            company(),
+            client(DocumentIdType::TaxId),
+            NoteKind::Credit,
+            "F001-1",
+        )
+        .reason("Corrección")
+        .add_item(item(dec!(100)))
+        .build()
+        .unwrap();
+        assert_eq!(note.reference_type, "01");
+        assert!(validate_note(&note).is_ok());
+        assert!(validate_invoice(
+            &Invoice::builder(
+                "F001-1",
+                NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+                company(),
+                client(DocumentIdType::TaxId),
+            )
+            .add_item(item(dec!(100)))
+            .build()
+            .unwrap()
+        )
+        .is_ok());
     }
 
     #[cfg(feature = "xsd")]
