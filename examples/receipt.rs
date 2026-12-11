@@ -1,0 +1,63 @@
+use chrono::NaiveDate;
+use greenter::{Address, Client, Company, Greenter, Invoice, Item, SunatEnvironment};
+use std::{env, fs};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let pfx = fs::read(env::var("GREENTER_PFX").unwrap_or_else(|_| {
+        "/Users/juansanchez/Downloads/LLAMA-PE-CERTIFICADO-DEMO-10703410001.pfx".into()
+    }))?;
+    let invoice = Invoice::builder(
+        "B001-1",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        Company {
+            ruc: "10703410001".into(),
+            name: "TU EMPRESA S.A.".into(),
+            address: Some(Address {
+                ubigeo: Some("150101".into()),
+                street: "AV. DEMO 123".into(),
+                city: Some("LIMA".into()),
+                country_subdivision: Some("LIMA".into()),
+                country: "PE".into(),
+            }),
+        },
+        Client {
+            document_type: "1".into(),
+            document_number: "99999999".into(),
+            name: "CLIENTE DEMO".into(),
+            address: None,
+        },
+    )
+    .boleta()
+    .add_item(Item {
+        description: "SERVICIO DE DEMOSTRACION".into(),
+        quantity: 1.0,
+        unit_code: "NIU".into(),
+        unit_price: 100.0,
+        tax_percent: 18.0,
+        tax_code: "10".into(),
+    })
+    .build()?;
+    let see = Greenter::builder()
+        .environment(SunatEnvironment::Beta)
+        .pfx(&pfx, "10703410001")?
+        .clave_sol(
+            "10703410001",
+            "MODDATOS",
+            env::var("GREENTER_SOL_PASSWORD").unwrap_or_else(|_| "moddatos".into()),
+        )
+        .build()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let result = runtime.block_on(see.send(&invoice))?;
+    println!("SUNAT success: {}", result.success);
+    if let Some(cdr) = result.cdr {
+        println!(
+            "CDR {}: {}",
+            cdr.code.unwrap_or_default(),
+            cdr.description.unwrap_or_default()
+        );
+    }
+    if let Some(error) = result.error {
+        println!("SUNAT error {}: {}", error.code, error.message);
+    }
+    Ok(())
+}

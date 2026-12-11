@@ -1,0 +1,303 @@
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Company {
+    pub ruc: String,
+    pub name: String,
+    pub address: Option<Address>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Address {
+    pub ubigeo: Option<String>,
+    pub street: String,
+    pub city: Option<String>,
+    pub country_subdivision: Option<String>,
+    pub country: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Client {
+    pub document_type: String,
+    pub document_number: String,
+    pub name: String,
+    pub address: Option<Address>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Item {
+    pub description: String,
+    pub quantity: f64,
+    pub unit_code: String,
+    pub unit_price: f64,
+    pub tax_percent: f64,
+    pub tax_code: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum NoteKind {
+    Credit,
+    Debit,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Legend {
+    pub code: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Invoice {
+    pub id: String,
+    pub document_type: String,
+    pub issue_date: NaiveDate,
+    pub currency: String,
+    pub company: Company,
+    pub client: Client,
+    pub items: Vec<Item>,
+    pub operation_type: String,
+    pub issue_time: Option<String>,
+    pub due_date: Option<NaiveDate>,
+    pub legends: Vec<Legend>,
+    pub observation: Option<String>,
+}
+
+impl Invoice {
+    pub fn builder(
+        id: impl Into<String>,
+        issue_date: NaiveDate,
+        company: Company,
+        client: Client,
+    ) -> InvoiceBuilder {
+        InvoiceBuilder {
+            invoice: Self {
+                id: id.into(),
+                document_type: "01".into(),
+                issue_date,
+                currency: "PEN".into(),
+                company,
+                client,
+                items: vec![],
+                operation_type: "0101".into(),
+                issue_time: None,
+                due_date: None,
+                legends: vec![],
+                observation: None,
+            },
+        }
+    }
+}
+
+pub struct InvoiceBuilder {
+    invoice: Invoice,
+}
+impl InvoiceBuilder {
+    pub fn currency(mut self, value: impl Into<String>) -> Self {
+        self.invoice.currency = value.into();
+        self
+    }
+    pub fn document_type(mut self, value: impl Into<String>) -> Self {
+        self.invoice.document_type = value.into();
+        self
+    }
+    pub fn boleta(mut self) -> Self {
+        self.invoice.document_type = "03".into();
+        self
+    }
+    pub fn add_item(mut self, item: Item) -> Self {
+        self.invoice.items.push(item);
+        self
+    }
+    pub fn operation_type(mut self, value: impl Into<String>) -> Self {
+        self.invoice.operation_type = value.into();
+        self
+    }
+    pub fn issue_time(mut self, value: impl Into<String>) -> Self {
+        self.invoice.issue_time = Some(value.into());
+        self
+    }
+    pub fn due_date(mut self, value: NaiveDate) -> Self {
+        self.invoice.due_date = Some(value);
+        self
+    }
+    pub fn legend(mut self, code: impl Into<String>, value: impl Into<String>) -> Self {
+        self.invoice.legends.push(Legend {
+            code: code.into(),
+            value: value.into(),
+        });
+        self
+    }
+    pub fn observation(mut self, value: impl Into<String>) -> Self {
+        self.invoice.observation = Some(value.into());
+        self
+    }
+    pub fn build(self) -> crate::error::Result<Invoice> {
+        if self.invoice.items.is_empty() {
+            return Err(crate::error::GreenterError::Validation(
+                "invoice needs an item".into(),
+            ));
+        }
+        Ok(self.invoice)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Note {
+    pub id: String,
+    pub issue_date: NaiveDate,
+    pub currency: String,
+    pub company: Company,
+    pub client: Client,
+    pub items: Vec<Item>,
+    pub kind: NoteKind,
+    pub reference_id: String,
+    pub reference_type: String,
+    pub reason: String,
+    pub operation_type: String,
+    pub issue_time: Option<String>,
+    pub legends: Vec<Legend>,
+    pub observation: Option<String>,
+}
+
+impl Note {
+    pub fn builder(
+        id: impl Into<String>,
+        issue_date: NaiveDate,
+        company: Company,
+        client: Client,
+        kind: NoteKind,
+        reference_id: impl Into<String>,
+    ) -> NoteBuilder {
+        NoteBuilder {
+            note: Self {
+                id: id.into(),
+                issue_date,
+                currency: "PEN".into(),
+                company,
+                client,
+                items: vec![],
+                kind,
+                reference_id: reference_id.into(),
+                reference_type: "01".into(),
+                reason: String::new(),
+                operation_type: "0101".into(),
+                issue_time: None,
+                legends: vec![],
+                observation: None,
+            },
+        }
+    }
+}
+pub struct NoteBuilder {
+    note: Note,
+}
+impl NoteBuilder {
+    pub fn currency(mut self, value: impl Into<String>) -> Self {
+        self.note.currency = value.into();
+        self
+    }
+    pub fn reference_type(mut self, value: impl Into<String>) -> Self {
+        self.note.reference_type = value.into();
+        self
+    }
+    pub fn reason(mut self, value: impl Into<String>) -> Self {
+        self.note.reason = value.into();
+        self
+    }
+    pub fn add_item(mut self, item: Item) -> Self {
+        self.note.items.push(item);
+        self
+    }
+    pub fn operation_type(mut self, value: impl Into<String>) -> Self {
+        self.note.operation_type = value.into();
+        self
+    }
+    pub fn issue_time(mut self, value: impl Into<String>) -> Self {
+        self.note.issue_time = Some(value.into());
+        self
+    }
+    pub fn legend(mut self, code: impl Into<String>, value: impl Into<String>) -> Self {
+        self.note.legends.push(Legend {
+            code: code.into(),
+            value: value.into(),
+        });
+        self
+    }
+    pub fn observation(mut self, value: impl Into<String>) -> Self {
+        self.note.observation = Some(value.into());
+        self
+    }
+    pub fn build(self) -> crate::error::Result<Note> {
+        if self.note.items.is_empty() {
+            return Err(crate::error::GreenterError::Validation(
+                "note needs an item".into(),
+            ));
+        }
+        if self.note.reason.is_empty() {
+            return Err(crate::error::GreenterError::Validation(
+                "note reason is required".into(),
+            ));
+        }
+        Ok(self.note)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CdrResponse {
+    pub id: Option<String>,
+    pub code: Option<String>,
+    pub description: Option<String>,
+    pub notes: Vec<String>,
+    pub reference: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoidedDetail {
+    pub document_type: String,
+    pub serie: String,
+    pub correlativo: u64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Voided {
+    pub xml_id: String,
+    pub generation_date: NaiveDate,
+    pub communication_date: NaiveDate,
+    pub company: Company,
+    pub details: Vec<VoidedDetail>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SummaryDetail {
+    pub document_type: String,
+    pub id: String,
+    pub customer_document_type: Option<String>,
+    pub customer_document_number: Option<String>,
+    pub customer_name: Option<String>,
+    pub status: String,
+    pub total: f64,
+    pub taxable: f64,
+    pub igv: f64,
+    pub igv_percent: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Summary {
+    pub xml_id: String,
+    pub generation_date: NaiveDate,
+    pub summary_date: NaiveDate,
+    pub currency: String,
+    pub company: Company,
+    pub details: Vec<SummaryDetail>,
+}
+impl CdrResponse {
+    pub fn is_accepted(&self) -> bool {
+        self.code
+            .as_deref()
+            .and_then(|v| v.parse::<u32>().ok())
+            .map(|v| v == 0 || v >= 4000)
+            .unwrap_or(false)
+    }
+}

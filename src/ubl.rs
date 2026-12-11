@@ -1,0 +1,226 @@
+use crate::{
+    error::Result,
+    model::{Invoice, Item, Note, Summary, Voided},
+};
+use quick_xml::escape::escape;
+
+pub trait Document {
+    fn id(&self) -> &str;
+    fn filename(&self) -> String;
+    fn xml(&self) -> Result<String>;
+}
+
+fn e(value: &str) -> String {
+    escape(value).into_owned()
+}
+fn money(v: f64) -> String {
+    format!("{v:.2}")
+}
+fn total(items: &[Item]) -> (f64, f64) {
+    let subtotal: f64 = items.iter().map(|i| i.quantity * i.unit_price).sum();
+    let tax: f64 = items
+        .iter()
+        .map(|i| i.quantity * i.unit_price * i.tax_percent / 100.0)
+        .sum();
+    (subtotal, tax)
+}
+fn party(company: &crate::model::Company) -> String {
+    let address = company.address.as_ref().map(|a| format!(
+        "<cac:PostalAddress><cbc:ID>{}</cbc:ID><cbc:StreetName>{}</cbc:StreetName><cbc:CityName>{}</cbc:CityName><cbc:CountrySubentity>{}</cbc:CountrySubentity><cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country></cac:PostalAddress>",
+        e(a.ubigeo.as_deref().unwrap_or("")), e(&a.street), e(a.city.as_deref().unwrap_or("")), e(a.country_subdivision.as_deref().unwrap_or("")), e(&a.country)
+    )).unwrap_or_default();
+    format!("<cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"6\">{}</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName>{address}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName><cbc:CompanyID schemeID=\"6\">{}</cbc:CompanyID><cac:RegistrationAddress><cbc:AddressTypeCode listAgencyName=\"PE:SUNAT\" listName=\"Establecimientos anexos\">0000</cbc:AddressTypeCode></cac:RegistrationAddress></cac:PartyLegalEntity></cac:Party>",
+        e(&company.ruc), e(&company.name), e(&company.name), e(&company.ruc))
+}
+fn client_party(client: &crate::model::Client) -> String {
+    format!("<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName><cbc:CompanyID schemeID=\"{}\">{}</cbc:CompanyID></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>",
+        e(&client.document_type), e(&client.document_number),
+        e(&client.name), e(&client.name), e(&client.document_type), e(&client.document_number))
+}
+fn lines(items: &[Item], line_tag: &str, quantity_tag: &str) -> String {
+    items.iter().enumerate().map(|(n, i)| {
+        let line_total = i.quantity * i.unit_price;
+        let unit_price_with_tax = i.unit_price * (1.0 + i.tax_percent / 100.0);
+        let line_tax = line_total * i.tax_percent / 100.0;
+        let line = format!("<cac:{line_tag}><cbc:ID>{}</cbc:ID><cbc:{quantity_tag} unitCode=\"{}\">{}</cbc:{quantity_tag}><cbc:LineExtensionAmount currencyID=\"PEN\">{}</cbc:LineExtensionAmount><cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"PEN\">{}</cbc:PriceAmount><cbc:PriceTypeCode>01</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference><cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:Item><cbc:Description>{}</cbc:Description><cac:ClassifiedTaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID=\"PEN\">{}</cbc:PriceAmount></cac:Price></cac:{line_tag}>",
+            n + 1, e(&i.unit_code), money(i.quantity), money(line_total),
+            money(unit_price_with_tax), money(line_tax), money(line_total),
+            money(line_tax), e(&i.tax_code), money(i.tax_percent),
+            e(&i.description), e(&i.tax_code),
+            money(i.tax_percent), money(i.unit_price));
+        line
+    }).collect()
+}
+fn header(
+    id: &str,
+    date: &str,
+    company: &crate::model::Company,
+    client: &crate::model::Client,
+    currency: &str,
+    items: &[Item],
+    document_type: &str,
+    extra: &str,
+) -> String {
+    let (subtotal, tax) = total(items);
+    let (root, line_tag, quantity_tag) = match document_type {
+        "01" => ("Invoice", "InvoiceLine", "InvoicedQuantity"),
+        "07" => ("CreditNote", "CreditNoteLine", "CreditedQuantity"),
+        "08" => ("DebitNote", "DebitNoteLine", "DebitedQuantity"),
+        _ => ("Invoice", "InvoiceLine", "InvoicedQuantity"),
+    };
+    let type_code = if document_type == "01" || document_type == "03" {
+        format!(
+            "<cbc:InvoiceTypeCode listID=\"0101\" listAgencyName=\"PE:SUNAT\" listName=\"Tipo de Operacion\">{}</cbc:InvoiceTypeCode>",
+            document_type
+        )
+    } else {
+        String::new()
+    };
+    let monetary_tag = if document_type == "08" {
+        "RequestedMonetaryTotal"
+    } else {
+        "LegalMonetaryTotal"
+    };
+    let payment_terms = if document_type == "01" {
+        format!(
+            "<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Contado</cbc:PaymentMeansID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms>",
+            e(currency),
+            money(subtotal + tax)
+        )
+    } else {
+        String::new()
+    };
+    let rendered_lines = lines(items, line_tag, quantity_tag);
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<{root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:{root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+ <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="{}">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="{}">{}</cbc:PayableAmount></cac:{monetary_tag}>{}</Invoice>"#,
+        e(id),
+        date,
+        type_code,
+        e(currency),
+        extra,
+        party(company),
+        client_party(client),
+        payment_terms,
+        e(currency),
+        money(tax),
+        e(currency),
+        money(subtotal),
+        e(currency),
+        money(tax),
+        e(currency),
+        money(subtotal),
+        e(currency),
+        money(subtotal + tax),
+        e(currency),
+        money(subtotal + tax),
+        rendered_lines
+    )
+    .replace("</Invoice>", &format!("</{root}>"))
+}
+
+impl Document for Invoice {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn filename(&self) -> String {
+        format!("{}-{}-{}", self.company.ruc, self.document_type, self.id)
+    }
+    fn xml(&self) -> Result<String> {
+        let date = self.issue_date.format("%Y-%m-%d").to_string();
+        Ok(header(
+            &self.id,
+            &date,
+            &self.company,
+            &self.client,
+            &self.currency,
+            &self.items,
+            &self.document_type,
+            "",
+        ))
+    }
+}
+impl Document for Note {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn filename(&self) -> String {
+        let code = match self.kind {
+            crate::model::NoteKind::Credit => "07",
+            crate::model::NoteKind::Debit => "08",
+        };
+        format!("{}-{code}-{}", self.company.ruc, self.id)
+    }
+    fn xml(&self) -> Result<String> {
+        let date = self.issue_date.format("%Y-%m-%d").to_string();
+        let code = match self.kind {
+            crate::model::NoteKind::Credit => "07",
+            crate::model::NoteKind::Debit => "08",
+        };
+        let extra = format!("<cac:DiscrepancyResponse><cbc:ReferenceID>{}</cbc:ReferenceID><cbc:ResponseCode>01</cbc:ResponseCode><cbc:Description>{}</cbc:Description></cac:DiscrepancyResponse><cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode></cac:InvoiceDocumentReference></cac:BillingReference>",
+            e(&self.reference_id), e(&self.reason), e(&self.reference_id), e(&self.reference_type));
+        Ok(header(
+            &self.id,
+            &date,
+            &self.company,
+            &self.client,
+            &self.currency,
+            &self.items,
+            code,
+            &extra,
+        ))
+    }
+}
+
+impl Document for Voided {
+    fn id(&self) -> &str {
+        &self.xml_id
+    }
+    fn filename(&self) -> String {
+        format!("{}-RA-{}", self.company.ruc, self.xml_id)
+    }
+    fn xml(&self) -> Result<String> {
+        let details = self.details.iter().enumerate().map(|(index, detail)| format!(
+            "<sac:VoidedDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><sac:DocumentSerialID>{}</sac:DocumentSerialID><sac:DocumentNumberID>{}</sac:DocumentNumberID><sac:VoidReasonDescription>{}</sac:VoidReasonDescription></sac:VoidedDocumentsLine>",
+            index + 1, e(&detail.document_type), e(&detail.serie), detail.correlativo, e(&detail.reason)
+        )).collect::<String>();
+        Ok(format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><VoidedDocuments xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:VoidedDocuments-1" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.0</cbc:UBLVersionID><cbc:CustomizationID>1.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:ReferenceDate>{}</cbc:ReferenceDate><cbc:IssueDate>{}</cbc:IssueDate><cac:AccountingSupplierParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>6</cbc:AdditionalAccountID><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>{}</VoidedDocuments>"#,
+            format!("RA-{}", self.xml_id),
+            self.generation_date,
+            self.communication_date,
+            e(&self.company.ruc),
+            e(&self.company.name),
+            details
+        ))
+    }
+}
+
+impl Document for Summary {
+    fn id(&self) -> &str {
+        &self.xml_id
+    }
+    fn filename(&self) -> String {
+        format!("{}-RC-{}", self.company.ruc, self.xml_id)
+    }
+    fn xml(&self) -> Result<String> {
+        let details = self.details.iter().enumerate().map(|(index, detail)| {
+            let customer = match (&detail.customer_document_number, &detail.customer_document_type) {
+                (Some(number), Some(kind)) => format!("<cac:AccountingCustomerParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>{}</cbc:AdditionalAccountID>{}</cac:AccountingCustomerParty>", e(number), e(kind), detail.customer_name.as_ref().map(|name| format!("<cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party>", e(name))).unwrap_or_default()),
+                _ => String::new(),
+            };
+            format!("<sac:SummaryDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><cbc:ID>{}</cbc:ID>{}<cac:Status><cbc:ConditionCode>{}</cbc:ConditionCode></cac:Status><sac:TotalAmount currencyID=\"{}\">{:.2}</sac:TotalAmount><sac:BillingPayment><cbc:PaidAmount currencyID=\"{}\">{:.2}</cbc:PaidAmount><cbc:InstructionID>01</cbc:InstructionID></sac:BillingPayment><cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{:.2}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{:.2}</cbc:TaxAmount><cac:TaxCategory><cbc:Percent>{:.2}</cbc:Percent><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal></sac:SummaryDocumentsLine>",
+                index + 1, e(&detail.document_type), e(&detail.id), customer, e(&detail.status), e(&self.currency), detail.total, e(&self.currency), detail.taxable, e(&self.currency), detail.igv, e(&self.currency), detail.igv, detail.igv_percent)
+        }).collect::<String>();
+        Ok(format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><SummaryDocuments xmlns="urn:sunat:names:specification:ubl:peru:schema:xsd:SummaryDocuments-1" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:sac="urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.0</cbc:UBLVersionID><cbc:CustomizationID>1.1</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:ReferenceDate>{}</cbc:ReferenceDate><cbc:IssueDate>{}</cbc:IssueDate><cac:AccountingSupplierParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>6</cbc:AdditionalAccountID><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>{}</SummaryDocuments>"#,
+            format!("RC-{}", self.xml_id),
+            self.generation_date,
+            self.summary_date,
+            e(&self.company.ruc),
+            e(&self.company.name),
+            details
+        ))
+    }
+}

@@ -1,0 +1,5 @@
+/target/
+*.pfx
+*.pem
+*-signed.xml
+.DS_Store
