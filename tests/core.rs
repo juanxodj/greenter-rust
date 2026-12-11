@@ -462,10 +462,229 @@ fn emits_tax_affectation_per_line_and_global_subtotals() {
     assert!(xml.contains("<cbc:ID>E</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>20</cbc:TaxExemptionReasonCode>"));
     assert!(xml.contains("<cbc:ID>O</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>30</cbc:TaxExemptionReasonCode>"));
     assert!(xml.contains("<cbc:ID>G</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>40</cbc:TaxExemptionReasonCode>"));
-    assert!(xml.contains("<cbc:ID>Z</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>9996</cbc:TaxExemptionReasonCode>"));
+    assert!(xml.contains("<cbc:ID>Z</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>21</cbc:TaxExemptionReasonCode>"));
     assert!(xml.contains("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode>"));
     assert!(xml.contains("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">0.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>E</cbc:ID><cbc:TaxExemptionReasonCode>20</cbc:TaxExemptionReasonCode>"));
     assert!(xml.contains("<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount>"));
+    for scheme in [
+        "<cbc:ID>9997</cbc:ID><cbc:Name>EXO</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode>",
+        "<cbc:ID>9998</cbc:ID><cbc:Name>INA</cbc:Name><cbc:TaxTypeCode>FRE</cbc:TaxTypeCode>",
+        "<cbc:ID>9995</cbc:ID><cbc:Name>EXP</cbc:Name><cbc:TaxTypeCode>FRE</cbc:TaxTypeCode>",
+        "<cbc:ID>9996</cbc:ID><cbc:Name>GRA</cbc:Name><cbc:TaxTypeCode>FRE</cbc:TaxTypeCode>",
+    ] {
+        assert!(
+            xml.matches(scheme).count() >= 2,
+            "missing line and global {scheme}"
+        );
+    }
+}
+
+#[test]
+fn free_lines_do_not_increase_payable_amount() {
+    let mut free_taxed = item();
+    free_taxed.tax_affectation = TaxAffectation::TaxedPrize;
+    free_taxed.charges.clear();
+    free_taxed.discounts.clear();
+    let mut free_unaffected = free_taxed.clone();
+    free_unaffected.tax_affectation = TaxAffectation::UnaffectedFree;
+    let invoice = Invoice::builder(
+        "F001-11",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        parties().0,
+        parties().1,
+    )
+    .add_item(free_taxed)
+    .add_item(free_unaffected)
+    .build()
+    .unwrap();
+    let xml = invoice.xml().unwrap();
+    assert!(xml.contains("<cbc:PayableAmount currencyID=\"PEN\">0.00</cbc:PayableAmount>"));
+    assert!(
+        xml.contains("<cbc:LineExtensionAmount currencyID=\"PEN\">0.00</cbc:LineExtensionAmount>")
+    );
+    assert!(xml.contains("<cbc:PriceTypeCode>02</cbc:PriceTypeCode>"));
+    assert!(xml.contains(
+        "<cbc:PriceAmount currencyID=\"PEN\">100.00</cbc:PriceAmount><cbc:PriceTypeCode>02</cbc:PriceTypeCode>"
+    ));
+    assert!(xml.contains(
+        "<cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00"
+    ));
+    assert!(xml.contains(
+        "<cac:Price><cbc:PriceAmount currencyID=\"PEN\">0.00</cbc:PriceAmount></cac:Price>"
+    ));
+}
+
+#[test]
+fn accepts_alphanumeric_series_for_notes_on_receipts() {
+    let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    for id in ["B001-1", "BC01-2"] {
+        Note::builder(
+            id,
+            date,
+            parties().0,
+            parties().1,
+            NoteKind::Credit,
+            "B001-1",
+        )
+        .reference_type("03")
+        .reason("Corrección")
+        .add_item(item())
+        .build()
+        .unwrap();
+    }
+    assert!(Note::builder(
+        "FC01-1",
+        date,
+        parties().0,
+        parties().1,
+        NoteKind::Credit,
+        "B001-1"
+    )
+    .reference_type("03")
+    .reason("Corrección")
+    .add_item(item())
+    .build()
+    .is_err());
+    Invoice::builder("FA01-1", date, parties().0, parties().1)
+        .add_item(item())
+        .build()
+        .unwrap();
+}
+
+#[test]
+fn ubl_references_and_advance_payments_follow_schema_order() {
+    let invoice = Invoice::builder(
+        "F001-12",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        parties().0,
+        parties().1,
+    )
+    .order_reference("OC-1")
+    .despatch(DespatchReference {
+        id: "T001-1".into(),
+        document_type: "09".into(),
+    })
+    .reference(DocumentReference {
+        id: "DOC-1".into(),
+        document_type: "8011".into(),
+    })
+    .prepaid_payment(PrepaidPayment {
+        document_id: "ANT-1".into(),
+        document_type: "02".into(),
+        amount: dec!(10),
+    })
+    .add_item(item())
+    .build()
+    .unwrap();
+    let xml = invoice.xml().unwrap();
+    let positions = [
+        "<cac:OrderReference>",
+        "<cac:DespatchDocumentReference>",
+        "<cac:AdditionalDocumentReference>",
+        "<cac:AccountingSupplierParty>",
+        "<cac:PaymentTerms>",
+        "<cac:PrepaidPayment>",
+        "<cac:TaxTotal>",
+    ];
+    for pair in positions.windows(2) {
+        assert!(
+            xml.find(pair[0]).unwrap() < xml.find(pair[1]).unwrap(),
+            "{} before {}",
+            pair[0],
+            pair[1]
+        );
+    }
+}
+
+#[cfg(feature = "xsd")]
+#[test]
+fn validates_advanced_documents_against_external_ubl_schemas() {
+    let Ok(directory) = std::env::var("GREENTER_UBL_XSD_DIR") else {
+        return;
+    };
+    let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    let invoice = Invoice::builder("F001-20", date, parties().0, parties().1)
+        .order_reference("OC-1")
+        .despatch(DespatchReference {
+            id: "T001-1".into(),
+            document_type: "09".into(),
+        })
+        .reference(DocumentReference {
+            id: "DOC-1".into(),
+            document_type: "8011".into(),
+        })
+        .prepaid_payment(PrepaidPayment {
+            document_id: "ANT-1".into(),
+            document_type: "02".into(),
+            amount: dec!(10),
+        })
+        .delivery_address(greenter::Address {
+            ubigeo: Some("150101".into()),
+            street: "AV. DEMO 1".into(),
+            city: None,
+            country_subdivision: None,
+            country: "PE".into(),
+        })
+        .incoterm("FOB")
+        .sales_agent(Agent {
+            document_type: "6".into(),
+            document_number: "20000000001".into(),
+        })
+        .add_item(item())
+        .build()
+        .unwrap();
+    let note = Note::builder(
+        "BC01-2",
+        date,
+        parties().0,
+        parties().1,
+        NoteKind::Credit,
+        "B001-1",
+    )
+    .reference_type("03")
+    .reason("Corrección")
+    .reference(DocumentReference {
+        id: "DOC-1".into(),
+        document_type: "8011".into(),
+    })
+    .add_item(item())
+    .build()
+    .unwrap();
+    let debit = Note::builder(
+        "FD01-3",
+        date,
+        parties().0,
+        parties().1,
+        NoteKind::Debit,
+        "F001-1",
+    )
+    .reason("Aumento")
+    .add_item(item())
+    .build()
+    .unwrap();
+    let mut free = item();
+    free.charges.clear();
+    free.discounts.clear();
+    free.tax_affectation = TaxAffectation::TaxedPrize;
+    let free_invoice = Invoice::builder("F001-21", date, parties().0, parties().1)
+        .add_item(free)
+        .build()
+        .unwrap();
+    for (name, xml) in [
+        ("Invoice", invoice.xml().unwrap()),
+        ("Invoice", free_invoice.xml().unwrap()),
+        ("CreditNote", note.xml().unwrap()),
+        ("DebitNote", debit.xml().unwrap()),
+    ] {
+        // Unsigned documents contain an empty ExtensionContent; use an inert child
+        // to satisfy UBL's required extension payload without a test certificate.
+        let xml = xml.replace(
+            "<ext:ExtensionContent/>",
+            "<ext:ExtensionContent><test:Placeholder xmlns:test=\"urn:greenter:test\"/></ext:ExtensionContent>",
+        );
+        let schema = format!("{directory}/maindoc/UBL-{name}-2.1.xsd");
+        greenter::validation::validate_xsd(&xml, &schema).unwrap();
+    }
 }
 
 #[test]

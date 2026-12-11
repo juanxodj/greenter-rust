@@ -201,3 +201,78 @@ con una prueba en BETA.
 - [x] Escribir los XML firmados de ejemplo en el directorio ignorado `out/`.
 - [x] Documentar el entorno por defecto (`Homologation`).
 - [x] Corregir la ruta antigua `/Volumes/HDD/...` en la sección "Completado".
+
+## Backlog de revisión (segunda revisión 2026-12-11)
+
+Hallazgos de la revisión del backlog anterior. Los puntos fiscales deben
+validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
+
+### R1 — Críticos (SUNAT puede rechazar el documento)
+
+- [x] **`TaxScheme` según afectación**: hoy siempre es `1000 / IGV / VAT` por línea
+  y en el global (`src/ubl.rs`, `line_xml` y `global_tax_subtotals`). Emitir
+  exonerado `9997 EXO VAT`, inafecto `9998 INA FRE`, exportación `9995 EXP FRE` y
+  gratuito `9996 GRA FRE`. Ampliar el test
+  `emits_tax_affectation_per_line_and_global_subtotals` para que verifique el
+  `TaxScheme`.
+- [x] **Operaciones gratuitas**:
+  - `TaxAffectation::Free` emite `TaxExemptionReasonCode=9996`, que es un código de
+    tributo (catálogo 05), no de afectación (catálogo 07). Usar `21`.
+  - Las gratuitas gravadas (11–16) e inafectas (31–36) no deben sumar IGV al
+    `TaxTotal` cobrable ni al `PayableAmount`.
+  - Los ítems gratuitos no deben sumar a `LineExtensionAmount` global ni a
+    `PayableAmount`; su `PriceAmount` es 0 y el valor referencial va con
+    `PriceTypeCode 02`.
+  - Añadir los códigos 17 (IVAP) y 37 al catálogo.
+- [x] **Validación de series de notas** (`validate_note_id`, `src/validation.rs`):
+  - No exigir `FC`/`FD`: la serie es `F` o `B` seguida de 3 alfanuméricos
+    (`F001`, `FC01`, `B001` y `BC01` son válidas).
+  - La primera letra debe coincidir con el documento referenciado: `F` para
+    factura (01) y `B` para boleta (03).
+  - Aplicar el mismo criterio a las series de factura y boleta: letra + 3
+    alfanuméricos, no solo dígitos.
+- [x] **Orden de elementos según el XSD UBL 2.1**:
+  - Invoice: `OrderReference` → `BillingReference` → `DespatchDocumentReference`
+    → `AdditionalDocumentReference`.
+  - `PrepaidPayment` debe ir después de `PaymentTerms`, no antes de
+    `AccountingSupplierParty`.
+  - Notas: `DiscrepancyResponse` y `BillingReference` antes de las demás
+    referencias.
+  - Revisar la posición de `AgentParty`, `Delivery` y `DeliveryTerms`.
+  - Añadir un test con la feature `xsd` contra los esquemas oficiales.
+- [ ] Validar los XML modificados contra el paquete XSD de SUNAT y enviar casos
+  de exonerado, inafecto, gratuito y nota sobre boleta a BETA con credenciales
+  de prueba suministradas externamente. El paquete SUNAT respondió HTTP 403;
+  las pruebas locales usan el XSD normativo UBL 2.1 de OASIS.
+
+### R2 — Medios
+
+- [ ] **Decimales de la cantidad**: `money(i.quantity)` redondea a 2 decimales
+  (1.125 → `1.12`) mientras que el total de la línea usa el valor completo.
+  Emitir la cantidad sin redondear (SUNAT admite hasta 10 decimales).
+- [ ] **Redondeo half-up**: `Decimal::round_dp` usa redondeo bancario
+  (0.125 → 0.12). Usar
+  `round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)`, como
+  Greenter PHP.
+- [ ] **Descuentos y cargos globales que afectan la base**: con un descuento
+  código `02`, recalcular la base y el IGV global, y cuadrar
+  `TaxInclusiveAmount`, `AllowanceTotalAmount` y `PayableAmount`.
+- [ ] **Resumen diario (RC) completo**: hoy emite siempre IGV e
+  `InstructionID 01`. Soportar montos exonerados (02), inafectos (03), de
+  exportación (04) y gratuitos (05); ISC, ICBPER y otros tributos; y la
+  `BillingReference` obligatoria para las notas 07/08 dentro del resumen.
+
+### R3 — Menores
+
+- [ ] **Una sola fuente de verdad**:
+  - Eliminar `Item.tax_code: String`, que quedó sin uso y duplica a
+    `tax_affectation`.
+  - Reutilizar `ubl::line_amounts` en `validation::line_total`, en lugar de
+    duplicar el cálculo y la lista de afectaciones gravadas.
+- [ ] **Validación no evitable**: los campos públicos permiten construir un
+  `Invoice` o una `Note` sin pasar por `build()`. Validar en `xml()` o en
+  `Greenter::send*`, o hacer privados los campos.
+- [ ] **Tope de S/700 por moneda**: la regla de boletas compara 700 sin importar la
+  moneda; aplicarla solo en PEN o convertir con el tipo de cambio.
+- [ ] **Migrar de `chrono` a `time` o `jiff`** y quitar `RUSTSEC-2026-0543` de
+  `deny.toml` (también figura en P2).

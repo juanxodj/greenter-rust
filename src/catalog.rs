@@ -207,7 +207,9 @@ pub enum TaxAffectation {
     TaxedAdvertising,
     TaxedBonus,
     TaxedEmployeeDelivery,
+    TaxedIvap,
     Exonerated,
+    ExoneratedFree,
     Unaffected,
     UnaffectedBonus,
     UnaffectedWithdrawal,
@@ -215,8 +217,9 @@ pub enum TaxAffectation {
     UnaffectedCollectiveAgreement,
     UnaffectedPrize,
     UnaffectedAdvertising,
+    UnaffectedFree,
     Export,
-    /// Free-of-charge operation. SUNAT uses exemption code 9996.
+    /// Free-of-charge operation (catalog 07 code 21).
     Free,
 }
 
@@ -230,7 +233,9 @@ impl TaxAffectation {
             Self::TaxedAdvertising => "14",
             Self::TaxedBonus => "15",
             Self::TaxedEmployeeDelivery => "16",
+            Self::TaxedIvap => "17",
             Self::Exonerated => "20",
+            Self::ExoneratedFree => "21",
             Self::Unaffected => "30",
             Self::UnaffectedBonus => "31",
             Self::UnaffectedWithdrawal => "32",
@@ -238,8 +243,9 @@ impl TaxAffectation {
             Self::UnaffectedCollectiveAgreement => "34",
             Self::UnaffectedPrize => "35",
             Self::UnaffectedAdvertising => "36",
+            Self::UnaffectedFree => "37",
             Self::Export => "40",
-            Self::Free => "9996",
+            Self::Free => "21",
         }
     }
 }

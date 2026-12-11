@@ -23,6 +23,13 @@ Soporta:
 > El endpoint predeterminado es homologación. Nunca incluyas credenciales SOL,
 > certificados ni contraseñas en el código fuente.
 
+Para ejecutar las pruebas opcionales de estructura UBL con esquemas externos
+(sin incluirlos en el repositorio), descarga el paquete UBL 2.1 y configura
+`GREENTER_UBL_XSD_DIR` al directorio `xsd` que contiene `maindoc/` y `common/`.
+Ejecuta `cargo test --all-features`; sin esa variable, el test externo se omite.
+Los casos de exonerados, gratuitos y notas sobre boletas se contrastan con
+los [ejemplos de Greenter PHP](https://github.com/thegreenter/demo/tree/master/examples).
+
 ## Reutilizarla en otro proyecto Rust
 
 Rust utiliza **Cargo** para gestionar dependencias. Cargo cumple una función

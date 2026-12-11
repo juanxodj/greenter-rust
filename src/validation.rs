@@ -95,11 +95,9 @@ fn split_document_id(id: &str) -> Result<(&str, u64)> {
 
 fn validate_invoice_id(id: &str, document_type: &DocumentType) -> Result<()> {
     let (series, _) = split_document_id(id)?;
-    if !series.as_bytes()[0].is_ascii_alphabetic()
-        || !series.as_bytes()[1..].iter().all(u8::is_ascii_digit)
-    {
+    if !series.as_bytes()[0].is_ascii_alphabetic() {
         return Err(GreenterError::Validation(
-            "invoice series must contain one letter and three digits".into(),
+            "invoice series must start with a letter".into(),
         ));
     }
     let expected = match document_type {
@@ -120,25 +118,12 @@ fn validate_invoice_id(id: &str, document_type: &DocumentType) -> Result<()> {
     Ok(())
 }
 
-fn validate_note_id(id: &str, credit: bool) -> Result<()> {
+fn validate_note_id(id: &str, expected_prefix: u8) -> Result<()> {
     let (series, _) = split_document_id(id)?;
-    if !series.as_bytes()[0].is_ascii_alphabetic()
-        || !series.as_bytes()[1].is_ascii_alphabetic()
-        || !series.as_bytes()[2..].iter().all(u8::is_ascii_digit)
-    {
+    if !series.as_bytes()[0].eq_ignore_ascii_case(&expected_prefix) {
         return Err(GreenterError::Validation(
-            "note series must contain two letters and two digits".into(),
+            "note series must match the referenced document type".into(),
         ));
-    }
-    let expected = if credit { b'C' } else { b'D' };
-    if !series.as_bytes()[0].eq_ignore_ascii_case(&b'F')
-        || !series.as_bytes()[1].eq_ignore_ascii_case(&expected)
-    {
-        let kind = if credit { "credit" } else { "debit" };
-        return Err(GreenterError::Validation(format!(
-            "{kind} note series must start with {}",
-            String::from_utf8_lossy(&[b'F', expected])
-        )));
     }
     Ok(())
 }
@@ -158,6 +143,26 @@ fn validate_client(client_type: &DocumentIdType, number: &str) -> Result<()> {
 }
 
 fn line_total(item: &crate::model::Item) -> Decimal {
+    if matches!(
+        item.tax_affectation,
+        TaxAffectation::TaxedPrize
+            | TaxAffectation::TaxedDonation
+            | TaxAffectation::TaxedWithdrawal
+            | TaxAffectation::TaxedAdvertising
+            | TaxAffectation::TaxedBonus
+            | TaxAffectation::TaxedEmployeeDelivery
+            | TaxAffectation::ExoneratedFree
+            | TaxAffectation::UnaffectedBonus
+            | TaxAffectation::UnaffectedWithdrawal
+            | TaxAffectation::UnaffectedMedicalSamples
+            | TaxAffectation::UnaffectedCollectiveAgreement
+            | TaxAffectation::UnaffectedPrize
+            | TaxAffectation::UnaffectedAdvertising
+            | TaxAffectation::UnaffectedFree
+            | TaxAffectation::Free
+    ) {
+        return Decimal::ZERO;
+    }
     let charges: Decimal = item.charges.iter().map(|value| value.amount).sum();
     let discounts: Decimal = item.discounts.iter().map(|value| value.amount).sum();
     let subtotal = item.quantity * item.unit_price + charges - discounts;
@@ -225,10 +230,6 @@ pub fn validate_invoice(invoice: &Invoice) -> Result<()> {
 /// Validates business rules for a credit or debit note.
 pub fn validate_note(note: &Note) -> Result<()> {
     validate_ruc(&note.company.ruc)?;
-    validate_note_id(
-        &note.id,
-        matches!(note.kind, crate::model::NoteKind::Credit),
-    )?;
     validate_client(&note.client.document_type, &note.client.document_number)?;
 
     let expected_prefix = match note.reference_type.as_str() {
@@ -240,10 +241,9 @@ pub fn validate_note(note: &Note) -> Result<()> {
             ))
         }
     };
+    validate_note_id(&note.id, expected_prefix)?;
     let (series, _) = split_document_id(&note.reference_id)?;
-    if !series.as_bytes()[0].eq_ignore_ascii_case(&expected_prefix)
-        || !series.as_bytes()[1..].iter().all(u8::is_ascii_digit)
-    {
+    if !series.as_bytes()[0].eq_ignore_ascii_case(&expected_prefix) {
         return Err(GreenterError::Validation(
             "note reference series is inconsistent with its document type".into(),
         ));
