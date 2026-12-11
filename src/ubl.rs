@@ -83,14 +83,7 @@ fn references(values: &[DocumentReference]) -> String {
         e(&value.id), e(&value.document_type)
     )).collect()
 }
-fn advanced_references(
-    order: Option<&str>,
-    despatches: &[DespatchReference],
-    means: Option<&PaymentMeans>,
-    detraccion: Option<&Detraccion>,
-    perception: Option<&Perception>,
-    currency: &str,
-) -> String {
+fn advanced_references(order: Option<&str>, despatches: &[DespatchReference]) -> String {
     let order = order
         .map(|id| {
             format!(
@@ -103,6 +96,14 @@ fn advanced_references(
         "<cac:DespatchDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode></cac:DespatchDocumentReference>",
         e(&value.id), e(&value.document_type)
     )).collect::<String>();
+    format!("{order}{despatches}")
+}
+fn payment_extras(
+    means: Option<&PaymentMeans>,
+    detraccion: Option<&Detraccion>,
+    perception: Option<&Perception>,
+    currency: &str,
+) -> String {
     let means = means.map(|value| format!(
         "<cac:PaymentMeans><cbc:PaymentMeansCode>{}</cbc:PaymentMeansCode>{}</cac:PaymentMeans>",
         e(&value.code),
@@ -116,7 +117,7 @@ fn advanced_references(
         "<cac:PaymentTerms><cbc:ID>Percepcion</cbc:ID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms><cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:AllowanceChargeReasonCode>{}</cbc:AllowanceChargeReasonCode><cbc:MultiplierFactorNumeric>{:.5}</cbc:MultiplierFactorNumeric><cbc:Amount currencyID=\"{}\">{}</cbc:Amount><cbc:BaseAmount currencyID=\"{}\">{}</cbc:BaseAmount></cac:AllowanceCharge>",
         e(currency), money(value.total_amount), e(&value.regime_code), value.percent, e(currency), money(value.amount), e(currency), money(value.base_amount)
     )).unwrap_or_default();
-    format!("{order}{despatches}{means}{detraccion}{perception}")
+    format!("{means}{detraccion}{perception}")
 }
 fn party(company: &crate::model::Company) -> String {
     let address = company.address.as_ref().map(|a| format!(
@@ -149,12 +150,12 @@ fn lines(items: &[Item], line_tag: &str, quantity_tag: &str, currency: &str) -> 
         )).collect::<String>();
         let item_adjustments = item_allowance_charges(i, currency);
         let line = format!("<cac:{line_tag}><cbc:ID>{}</cbc:ID><cbc:{quantity_tag} unitCode=\"{}\">{}</cbc:{quantity_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount><cbc:PriceTypeCode>01</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference>{}<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:Item><cbc:Description>{}</cbc:Description>{}<cac:ClassifiedTaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory>{}</cac:Item><cac:Price><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount></cac:Price></cac:{line_tag}>",
-             n + 1, e(&i.unit_code), money(i.quantity), money(line_total),
+              n + 1, e(&i.unit_code), money(i.quantity),
              e(currency), money(line_total), e(currency), money(unit_price_with_tax),
              item_adjustments, e(currency), money(line_tax), e(currency), money(line_total),
              e(currency), money(line_tax), e(&i.tax_code), money(i.tax_percent),
              e(&i.description), product_identification, e(&i.tax_code),
-             money(i.tax_percent), attributes, money(i.unit_price));
+              money(i.tax_percent), attributes, e(currency), money(i.unit_price));
         line
     }).collect()
 }
@@ -188,6 +189,38 @@ fn header(
     let discount_total = adjustment_total(discounts);
     let prepaid_total: f64 = prepaid.iter().map(|value| value.amount).sum();
     let payable = subtotal + tax + charge_total - discount_total - prepaid_total;
+    let allowance_total = if discount_total > 0.0 {
+        format!(
+            "<cbc:AllowanceTotalAmount currencyID=\"{}\">{}</cbc:AllowanceTotalAmount>",
+            e(currency),
+            money(discount_total)
+        )
+    } else {
+        String::new()
+    };
+    let charge_total_xml = if charge_total > 0.0 {
+        format!(
+            "<cbc:ChargeTotalAmount currencyID=\"{}\">{}</cbc:ChargeTotalAmount>",
+            e(currency),
+            money(charge_total)
+        )
+    } else {
+        String::new()
+    };
+    let prepaid_total_xml = if prepaid_total > 0.0 {
+        format!(
+            "<cbc:PrepaidAmount currencyID=\"{}\">{}</cbc:PrepaidAmount>",
+            e(currency),
+            money(prepaid_total)
+        )
+    } else {
+        String::new()
+    };
+    let payable_xml = format!(
+        "<cbc:PayableAmount currencyID=\"{}\">{}</cbc:PayableAmount>",
+        e(currency),
+        money(payable)
+    );
     let (root, line_tag, quantity_tag) = match document_type {
         "01" => ("Invoice", "InvoiceLine", "InvoicedQuantity"),
         "07" => ("CreditNote", "CreditNoteLine", "CreditedQuantity"),
@@ -218,6 +251,7 @@ fn header(
     } else {
         payment_terms(installments, currency)
     };
+    let payment_details = payment_extras(payment_means, detraccion, perception, currency);
     let optional = format!(
         "{}{}{}{}",
         issue_time
@@ -241,35 +275,27 @@ fn header(
             .unwrap_or_default()
     );
     let document_extras = format!(
-        "{}{}{}{}{}",
+        "{}{}{}",
         references(document_references),
-        advanced_references(
-            order_reference,
-            despatches,
-            payment_means,
-            detraccion,
-            perception,
-            currency
-        ),
-        prepaid_payments(prepaid, currency),
-        allowance_charges(charges, discounts, currency),
-        payment_terms
+        advanced_references(order_reference, despatches),
+        prepaid_payments(prepaid, currency)
     );
     let rendered_lines = lines(items, line_tag, quantity_tag, currency);
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <{root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:{root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
- <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="{}">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount><cbc:AllowanceTotalAmount currencyID="{}">{}</cbc:AllowanceTotalAmount><cbc:ChargeTotalAmount currencyID="{}">{}</cbc:ChargeTotalAmount><cbc:PrepaidAmount currencyID="{}">{}</cbc:PrepaidAmount><cbc:PayableAmount currencyID="{}">{}</cbc:PayableAmount></cac:{monetary_tag}>{}</Invoice>"#,
+ <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="{}">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount>{}{}{}{payable_xml}</cac:{monetary_tag}>{rendered_lines}</Invoice>"#,
          e(id),
          date,
          type_code,
          optional,
-         document_extras,
-         e(currency),
+          e(currency),
+          document_extras,
         extra,
         party(company),
         client_party(client),
-        payment_terms,
+         format!("{payment_details}{payment_terms}"),
+         allowance_charges(charges, discounts, currency),
         e(currency),
         money(tax),
         e(currency),
@@ -280,15 +306,9 @@ fn header(
         money(subtotal),
           e(currency),
           money(subtotal + tax),
-          e(currency),
-          money(discount_total),
-          e(currency),
-          money(charge_total),
-         e(currency),
-         money(prepaid_total),
-         e(currency),
-         money(payable),
-         rendered_lines
+           allowance_total,
+           charge_total_xml,
+           prepaid_total_xml,
     )
     .replace("</Invoice>", &format!("</{root}>"))
 }

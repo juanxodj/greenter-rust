@@ -51,6 +51,8 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Emitir referencias documentales adicionales.
 - [x] Emitir orden de compra, guías, medios de pago, detracción y percepción.
 - [x] Emitir ajustes por línea y códigos/atributos de producto.
+- [x] Validar en SUNAT BETA una factura con campos avanzados:
+  `10703410001-01-F001-2`, CDR `0`, aceptada.
 - [x] Diferenciar `Invoice`, `CreditNote` y `DebitNote` en raíz, líneas,
   cantidades y total monetario.
 - [x] Crear ejemplo ejecutable `examples/credit_note.rs`.
