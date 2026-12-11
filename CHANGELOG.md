@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.1.5] - 2026-12-11
+
+- Ampliados los catálogos tipados SUNAT para documentos, identificación,
+  operaciones, afectaciones tributarias, monedas, medios de pago y motivos de
+  notas.
+- Corregidos los códigos SUNAT de efectivo y tarjetas en `PaymentMethod`.
+
 ## [0.1.4] - 2026-12-11
 
 - Añadida validación XSD opcional mediante `libxml2`.

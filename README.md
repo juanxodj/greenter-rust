@@ -280,7 +280,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.1.4", features = ["xsd"] }
+greenter = { version = "0.1.5", features = ["xsd"] }
 ```
 
 ```rust
