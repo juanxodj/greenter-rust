@@ -1,6 +1,6 @@
 [package]
 name = "greenter"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "Electronic invoicing for SUNAT Peru"
 license = "MIT"
@@ -15,6 +15,7 @@ default = ["async"]
 async = []
 blocking = ["reqwest/blocking"]
 validate-xml = []
+xsd = ["dep:libxml"]
 
 [dependencies]
 base64 = "0.22"
@@ -26,6 +27,7 @@ quick-xml = "0.37"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
+libxml = { version = "0.3.8", optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

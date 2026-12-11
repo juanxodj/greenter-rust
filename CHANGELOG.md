@@ -2,6 +2,11 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.1.4] - 2026-12-11
+
+- Añadida validación XSD opcional mediante `libxml2`.
+- Añadidos tests de validación contra esquemas inline.
+
 ## [0.1.1] - 2026-12-11
 
 - Añadida retención.

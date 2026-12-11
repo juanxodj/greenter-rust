@@ -44,11 +44,55 @@ pub fn validate_document(xml: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "xsd")]
+/// Validates an XML document against an XSD schema using libxml2.
+pub fn validate_xsd(xml: &str, schema: &str) -> Result<()> {
+    use libxml::{
+        parser::Parser,
+        schemas::{SchemaParserContext, SchemaValidationContext},
+    };
+
+    let parser = Parser::default();
+    let document = parser
+        .parse_string(xml)
+        .map_err(|error| GreenterError::Xml(error.to_string()))?;
+    let mut schema_parser = if schema.trim_start().starts_with('<') {
+        SchemaParserContext::try_from_buffer(schema.as_bytes())
+            .map_err(|errors| GreenterError::Validation(format!("{errors:?}")))?
+    } else {
+        SchemaParserContext::try_from_file(schema)
+            .map_err(|errors| GreenterError::Validation(format!("{errors:?}")))?
+    };
+    let mut context = SchemaValidationContext::from_parser(&mut schema_parser)
+        .map_err(|errors| GreenterError::Validation(format!("{errors:?}")))?;
+    context
+        .validate_document(&document)
+        .map_err(|errors| GreenterError::Validation(format!("{errors:?}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::validate_document;
     #[test]
     fn rejects_malformed_xml() {
         assert!(validate_document("<Invoice>").is_err());
+    }
+
+    #[cfg(feature = "xsd")]
+    #[test]
+    fn validates_xml_against_inline_xsd() {
+        let schema = r#"
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:element name="Invoice">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="ID" type="xs:string"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:schema>
+        "#;
+        assert!(super::validate_xsd("<Invoice><ID>F001-1</ID></Invoice>", schema).is_ok());
+        assert!(super::validate_xsd("<Invoice/>", schema).is_err());
     }
 }

@@ -269,6 +269,23 @@ greenter = {
 }
 ```
 
+## Validación XSD opcional
+
+La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
+por la aplicación:
+
+```toml
+greenter = { version = "0.1.4", features = ["xsd"] }
+```
+
+```rust
+#[cfg(feature = "xsd")]
+greenter::validation::validate_xsd(&xml, "schemas/Invoice.xsd")?;
+```
+
+La aplicación debe proporcionar los esquemas UBL/SUNAT oficiales y sus
+dependencias `include/import`. La crate no redistribuye esquemas oficiales.
+
 ## Desarrollo
 
 ```bash
