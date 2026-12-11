@@ -209,6 +209,29 @@ let boleta = Invoice::builder(id, fecha, empresa, cliente)
   reexportado para construir valores como `dec!(18)`.
 - `TaxAffectation::Free` está deprecada: usa `TaxAffectation::ExoneratedFree`.
 
+### Hash, QR y leyenda 1000
+
+`Greenter::signed_document()` devuelve el XML firmado y el `DigestValue` que
+SUNAT usa como valor resumen:
+
+```rust
+let firmado = sunat.signed_document(&documento)?;
+println!("Hash: {}", firmado.digest_value);
+
+let qr = documento.qr_string(&firmado.digest_value)?;
+println!("QR: {qr}");
+
+let leyenda = documento.legend_1000()?;
+```
+
+La cadena del QR respeta el orden oficial:
+`RUC|tipo|serie|número|IGV|total|fecha|tipo doc cliente|nro doc cliente|hash`.
+Para boletas sin documento de cliente se usa `0` y `-`.
+
+`legend_1000()` genera la leyenda con el importe en letras y la moneda del
+comprobante. También está disponible `greenter::letters::amount_in_words()`
+para calcularla por separado.
+
 ### Descuentos, cargos, cuotas y anticipos
 
 Los comprobantes permiten agregar ajustes globales y condiciones comerciales:
@@ -254,6 +277,21 @@ Los cargos, descuentos y anticipos se reflejan en `AllowanceCharge`,
 
 `send()` firma el XML, lo comprime en ZIP, lo codifica en Base64, lo envía por
 SOAP y procesa el CDR de SUNAT.
+
+### Consulta de CDR
+
+`get_status_cdr()` consulta el CDR de una factura, boleta o nota ya emitida:
+
+```rust
+let estado = sunat.get_status_cdr("20000000001", "01", "F001", 123).await?;
+if let Some(cdr) = estado.cdr {
+    println!("CDR: {:?} {:?}", cdr.code, cdr.description);
+}
+```
+
+SUNAT solo expone este servicio en **producción** y para comprobantes de
+facturación; en BETA u homologación devuelve un error de validación. Con la
+feature `blocking` está disponible `get_status_cdr_blocking()`.
 
 ## Certificados
 
@@ -361,7 +399,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.2.3", features = ["xsd"] }
+greenter = { version = "0.3.0", features = ["xsd"] }
 ```
 
 ```rust
@@ -432,8 +470,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.2.3
-git push origin v0.2.3
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 El repositorio debe tener configurado el secreto

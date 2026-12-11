@@ -339,6 +339,46 @@ impl InvoiceBuilder {
     }
 }
 
+impl Invoice {
+    fn sale_totals(&self) -> crate::error::Result<crate::ubl::SaleTotals> {
+        crate::ubl::sale_totals(
+            &self.items,
+            &self.charges,
+            &self.discounts,
+            &self.prepaid_payments,
+        )
+    }
+
+    /// Total amount payable according to the document rules.
+    pub fn total(&self) -> crate::error::Result<Decimal> {
+        Ok(self.sale_totals()?.payable)
+    }
+
+    /// SUNAT legend `1000` with the total amount in words.
+    pub fn legend_1000(&self) -> crate::error::Result<Legend> {
+        Ok(crate::letters::legend_1000(
+            self.total()?,
+            self.currency.code(),
+        ))
+    }
+
+    /// Builds the SUNAT QR payload using the digest of the signed XML.
+    pub fn qr_string(&self, digest_value: &str) -> crate::error::Result<String> {
+        let amounts = self.sale_totals()?;
+        crate::qr::build(
+            &self.company.ruc,
+            self.document_type.code(),
+            &self.id,
+            amounts.adjusted_tax,
+            amounts.payable,
+            self.issue_date,
+            self.client.document_type.code(),
+            &self.client.document_number,
+            digest_value,
+        )
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Note {
     pub id: String,
@@ -550,6 +590,50 @@ impl NoteBuilder {
         }
         crate::validation::validate_note(&self.note)?;
         Ok(self.note)
+    }
+}
+
+impl Note {
+    fn sale_totals(&self) -> crate::error::Result<crate::ubl::SaleTotals> {
+        crate::ubl::sale_totals(
+            &self.items,
+            &self.charges,
+            &self.discounts,
+            &self.prepaid_payments,
+        )
+    }
+
+    /// Total amount payable according to the document rules.
+    pub fn total(&self) -> crate::error::Result<Decimal> {
+        Ok(self.sale_totals()?.payable)
+    }
+
+    /// SUNAT legend `1000` with the total amount in words.
+    pub fn legend_1000(&self) -> crate::error::Result<Legend> {
+        Ok(crate::letters::legend_1000(
+            self.total()?,
+            self.currency.code(),
+        ))
+    }
+
+    /// Builds the SUNAT QR payload using the digest of the signed XML.
+    pub fn qr_string(&self, digest_value: &str) -> crate::error::Result<String> {
+        let amounts = self.sale_totals()?;
+        let document_type = match self.kind {
+            NoteKind::Credit => "07",
+            NoteKind::Debit => "08",
+        };
+        crate::qr::build(
+            &self.company.ruc,
+            document_type,
+            &self.id,
+            amounts.adjusted_tax,
+            amounts.payable,
+            self.issue_date,
+            self.client.document_type.code(),
+            &self.client.document_number,
+            digest_value,
+        )
     }
 }
 

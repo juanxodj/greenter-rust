@@ -45,6 +45,14 @@ pub struct StatusResult {
     pub message: Option<String>,
     pub cdr: Option<CdrResponse>,
 }
+#[derive(Debug, Clone)]
+pub struct StatusCdrResult {
+    pub success: bool,
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub cdr: Option<CdrResponse>,
+    pub cdr_zip: Option<String>,
+}
 
 pub struct GreenterBuilder {
     environment: SunatEnvironment,
@@ -83,8 +91,11 @@ impl Greenter {
             password: None,
         }
     }
+    pub fn signed_document<D: Document>(&self, document: &D) -> Result<sign::SignedDocument> {
+        sign::sign_document(&document.xml()?, &self.certificate)
+    }
     pub fn signed_xml<D: Document>(&self, document: &D) -> Result<String> {
-        sign::sign_xml(&document.xml()?, &self.certificate)
+        Ok(self.signed_document(document)?.xml)
     }
     pub async fn send<D: Document>(&self, document: &D) -> Result<BillResult> {
         let xml = self.signed_xml(document)?;
@@ -143,6 +154,35 @@ impl Greenter {
         let body = response.text().await?;
         interpret_status_response(status, &body, parse_soap_response(&body)?)
     }
+    pub async fn get_status_cdr(
+        &self,
+        ruc: &str,
+        document_type: &str,
+        series: &str,
+        number: u32,
+    ) -> Result<StatusCdrResult> {
+        let endpoint = self.environment.consult_service().ok_or_else(|| {
+            GreenterError::Validation("getStatusCdr is only available in production".into())
+        })?;
+        let response = self
+            .http
+            .post(endpoint)
+            .header(CONTENT_TYPE, "text/xml; charset=utf-8")
+            .header("SOAPAction", "urn:getStatusCdr")
+            .body(consult_cdr_envelope(
+                &self.username,
+                &self.password,
+                ruc,
+                document_type,
+                series,
+                number,
+            ))
+            .send()
+            .await?;
+        let status = response.status();
+        let body = response.text().await?;
+        interpret_status_cdr_response(status, &body, parse_soap_response(&body)?)
+    }
     #[cfg(feature = "blocking")]
     pub fn send_blocking<D: Document>(&self, document: &D) -> Result<BillResult> {
         let xml = self.signed_xml(document)?;
@@ -199,6 +239,35 @@ impl Greenter {
         let status = response.status();
         let body = response.text()?;
         interpret_status_response(status, &body, parse_soap_response(&body)?)
+    }
+    #[cfg(feature = "blocking")]
+    pub fn get_status_cdr_blocking(
+        &self,
+        ruc: &str,
+        document_type: &str,
+        series: &str,
+        number: u32,
+    ) -> Result<StatusCdrResult> {
+        let endpoint = self.environment.consult_service().ok_or_else(|| {
+            GreenterError::Validation("getStatusCdr is only available in production".into())
+        })?;
+        let response = self
+            .blocking_client()?
+            .post(endpoint)
+            .header(CONTENT_TYPE, "text/xml; charset=utf-8")
+            .header("SOAPAction", "urn:getStatusCdr")
+            .body(consult_cdr_envelope(
+                &self.username,
+                &self.password,
+                ruc,
+                document_type,
+                series,
+                number,
+            ))
+            .send()?;
+        let status = response.status();
+        let body = response.text()?;
+        interpret_status_cdr_response(status, &body, parse_soap_response(&body)?)
     }
 }
 
@@ -344,6 +413,29 @@ fn interpret_status_response(
     })
 }
 
+fn interpret_status_cdr_response(
+    status: StatusCode,
+    body: &str,
+    parsed: SoapResponse,
+) -> Result<StatusCdrResult> {
+    if !status.is_success() {
+        let (code, message) = parsed
+            .fault
+            .unwrap_or_else(|| (status.to_string(), body.to_owned()));
+        return Err(GreenterError::SoapFault { code, message });
+    }
+    let success = parsed.status_code.as_deref() == Some("0");
+    let cdr_zip = parsed.application_response;
+    let cdr = cdr_zip.as_deref().map(cdr::read_cdr_zip).transpose()?;
+    Ok(StatusCdrResult {
+        success,
+        code: parsed.status_code,
+        message: parsed.status_message,
+        cdr,
+        cdr_zip,
+    })
+}
+
 fn parse_soap_response(body: &str) -> Result<SoapResponse> {
     let mut reader = Reader::from_str(body);
     reader.config_mut().trim_text(true);
@@ -363,6 +455,7 @@ fn parse_soap_response(body: &str) -> Result<SoapResponse> {
                 let value = String::from_utf8_lossy(text.as_ref()).into_owned();
                 match current.as_str() {
                     "applicationResponse" => application_response = Some(value),
+                    "content" if !value.is_empty() => application_response = Some(value),
                     "ticket" => ticket = Some(value),
                     "statusCode" => status_code = Some(value),
                     "statusMessage" => status_message = Some(value),
@@ -393,6 +486,24 @@ fn status_envelope(user: &str, password: &str, ticket: &str) -> String {
         r#"<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ser="http://service.sunat.gob.pe"><soapenv:Header><wsse:Security xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"><wsse:UsernameToken><wsse:Username>{user}</wsse:Username><wsse:Password>{password}</wsse:Password></wsse:UsernameToken></wsse:Security></soapenv:Header><soapenv:Body><ser:getStatus><ticket>{ticket}</ticket></ser:getStatus></soapenv:Body></soapenv:Envelope>"#
     )
 }
+fn consult_cdr_envelope(
+    user: &str,
+    password: &str,
+    ruc: &str,
+    document_type: &str,
+    series: &str,
+    number: u32,
+) -> String {
+    let user = escape(user);
+    let password = escape(password);
+    let ruc = escape(ruc);
+    let document_type = escape(document_type);
+    let series = escape(series);
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ser="http://service.sunat.gob.pe"><soapenv:Header><wsse:Security xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"><wsse:UsernameToken><wsse:Username>{user}</wsse:Username><wsse:Password>{password}</wsse:Password></wsse:UsernameToken></wsse:Security></soapenv:Header><soapenv:Body><ser:getStatusCdr><rucComprobante>{ruc}</rucComprobante><tipoComprobante>{document_type}</tipoComprobante><serieComprobante>{series}</serieComprobante><numeroComprobante>{number}</numeroComprobante></ser:getStatusCdr></soapenv:Body></soapenv:Envelope>"#
+    )
+}
+
 fn soap_envelope(
     operation: &str,
     user: &str,
@@ -411,9 +522,10 @@ fn soap_envelope(
 #[cfg(test)]
 mod tests {
     use super::{
-        interpret_bill_response, interpret_status_response, interpret_ticket_response,
-        parse_soap_response,
+        consult_cdr_envelope, interpret_bill_response, interpret_status_cdr_response,
+        interpret_status_response, interpret_ticket_response, parse_soap_response, zip_xml,
     };
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
     use reqwest::StatusCode;
 
     #[test]
@@ -473,6 +585,63 @@ mod tests {
             assert_eq!(result.code.as_deref(), Some(code));
             assert_eq!(result.message.as_deref(), Some("Estado"));
         }
+    }
+
+    #[test]
+    fn builds_get_status_cdr_envelope() {
+        let envelope = consult_cdr_envelope(
+            "10703410001MODDATOS",
+            "moddatos",
+            "10703410001",
+            "01",
+            "F001",
+            42,
+        );
+        assert!(envelope.contains("<ser:getStatusCdr>"));
+        assert!(envelope.contains("<rucComprobante>10703410001</rucComprobante>"));
+        assert!(envelope.contains("<tipoComprobante>01</tipoComprobante>"));
+        assert!(envelope.contains("<serieComprobante>F001</serieComprobante>"));
+        assert!(envelope.contains("<numeroComprobante>42</numeroComprobante>"));
+    }
+
+    #[test]
+    fn parses_status_cdr_without_content() {
+        let body = r#"
+            <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+              <soap:Body><getStatusCdrResponse><statusCdr>
+                <statusCode>0</statusCode>
+                <statusMessage>Aceptado</statusMessage>
+              </statusCdr></getStatusCdrResponse></soap:Body>
+            </soap:Envelope>
+        "#;
+        let result =
+            interpret_status_cdr_response(StatusCode::OK, body, parse_soap_response(body).unwrap())
+                .unwrap();
+        assert!(result.success);
+        assert_eq!(result.code.as_deref(), Some("0"));
+        assert_eq!(result.message.as_deref(), Some("Aceptado"));
+        assert!(result.cdr.is_none());
+        assert!(result.cdr_zip.is_none());
+    }
+
+    #[test]
+    fn parses_status_cdr_content() {
+        let cdr_xml = include_str!("../tests/fixtures/accepted_cdr.xml");
+        let zipped = zip_xml("cdr.xml", cdr_xml.as_bytes()).unwrap();
+        let content = STANDARD.encode(zipped);
+        let body = format!(
+            "<soap:Envelope><soap:Body><getStatusCdrResponse><statusCdr><content>{content}</content><statusCode>0</statusCode><statusMessage>Aceptado</statusMessage></statusCdr></getStatusCdrResponse></soap:Body></soap:Envelope>"
+        );
+        let result = interpret_status_cdr_response(
+            StatusCode::OK,
+            &body,
+            parse_soap_response(&body).unwrap(),
+        )
+        .unwrap();
+        assert!(result.success);
+        assert!(result.cdr_zip.is_some());
+        let cdr = result.cdr.expect("CDR should be parsed");
+        assert_eq!(cdr.code.as_deref(), Some("0"));
     }
 
     #[test]

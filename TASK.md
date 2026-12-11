@@ -353,17 +353,19 @@ y una prueba en BETA.
 
 ### Fase 1 — Hash, QR y consulta de CDR (poco esfuerzo, mucho valor)
 
-- [ ] Extraer el `DigestValue` (hash) del XML firmado y exponerlo en la API
-  (p. ej. `Greenter::signed_document()` → XML + hash).
-- [ ] Generar la cadena del QR de la representación impresa:
-  `RUC|tipo|serie|número|IGV|total|fecha|tipo doc cliente|nro doc cliente|hash`.
-  Opcional: generar la imagen del QR con una feature `qr`.
-- [ ] Implementar `getStatusCdr` (consulta de CDR por RUC, tipo, serie y
-  número) contra `ol-it-wsconscpegem/billConsultService`, en async y blocking.
-  Solo existe en producción y para facturas y sus notas; documentarlo.
-- [ ] Ampliar `SunatEnvironment` con un endpoint por servicio: facturas,
-  retención/percepción y consulta de CDR, en Beta y producción.
-- [ ] Añadir un helper para la leyenda `1000` (monto en letras).
+- [x] Extraer el `DigestValue` (hash) del XML firmado y exponerlo en la API
+  mediante `Greenter::signed_document()` → `SignedDocument { xml, digest_value }`.
+- [x] Generar la cadena del QR de la representación impresa con
+  `Invoice::qr_string()` y `Note::qr_string()`, siguiendo los diez campos de
+  SUNAT. No se generó la imagen; queda como extensión opcional.
+- [x] Implementar `getStatusCdr` async y blocking contra
+  `billConsultService`, con `StatusCdrResult`. Solo producción y comprobantes
+  de facturación; cubierto con pruebas SOAP simuladas.
+- [x] Ampliar `SunatEnvironment` con `bill_service()`, `other_cpe_service()` y
+  `consult_service()`. Retención/percepción existen en Beta y producción;
+  consulta CDR solo en producción.
+- [x] Añadir un helper para la leyenda `1000`: `letters::amount_in_words()`,
+  `letters::legend_1000()`, `Invoice::legend_1000()` y `Note::legend_1000()`.
 
 ### Fase 2 — Retención, percepción y resumen de reversiones
 

@@ -38,11 +38,11 @@ fn write_fragment(writer: &mut Writer<Vec<u8>>, fragment: &str) -> Result<()> {
 }
 const MONEY_SCALE: u32 = 2;
 
-fn rounded(value: Decimal) -> Decimal {
+pub(crate) fn rounded(value: Decimal) -> Decimal {
     value.round_dp_with_strategy(MONEY_SCALE, RoundingStrategy::MidpointAwayFromZero)
 }
 
-fn money(v: Decimal) -> String {
+pub(crate) fn money(v: Decimal) -> String {
     format!("{:.2}", rounded(v))
 }
 
@@ -337,6 +337,59 @@ fn base_factor(items: &[Item], discount: Decimal, charge: Decimal) -> Result<Dec
         ));
     }
     Ok(adjusted / base)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SaleTotals {
+    pub(crate) factor: Decimal,
+    pub(crate) other_taxes: Decimal,
+    pub(crate) adjusted_tax: Decimal,
+    pub(crate) line_extension: Decimal,
+    pub(crate) tax_inclusive: Decimal,
+    pub(crate) payable: Decimal,
+    pub(crate) charge_total: Decimal,
+    pub(crate) discount_total: Decimal,
+    pub(crate) prepaid_total: Decimal,
+}
+
+pub(crate) fn sale_totals(
+    items: &[Item],
+    charges: &[AllowanceCharge],
+    discounts: &[AllowanceCharge],
+    prepaid: &[PrepaidPayment],
+) -> Result<SaleTotals> {
+    let (subtotal, tax, _) = totals(items);
+    let other_taxes = other_tax_total(items);
+    let (base_discount, base_charge, advance_discount) = base_adjustment_total(charges, discounts);
+    let factor = base_factor(items, base_discount + advance_discount, base_charge)?;
+    let gross_factor = base_factor(items, base_discount, base_charge)?;
+    let adjusted_tax = if factor == Decimal::ONE {
+        tax
+    } else {
+        rounded(tax * factor)
+    };
+    let gross_tax = if gross_factor == Decimal::ONE {
+        tax
+    } else {
+        rounded(tax * gross_factor)
+    };
+    let line_extension = rounded(subtotal - base_discount + base_charge);
+    let charge_total = rounded(adjustment_total(charges) - base_charge);
+    let discount_total = rounded(adjustment_total(discounts) - base_discount - advance_discount);
+    let prepaid_total: Decimal = prepaid.iter().map(|value| rounded(value.amount)).sum();
+    let tax_inclusive = rounded(line_extension + gross_tax + other_taxes);
+    let payable = rounded(tax_inclusive + charge_total - discount_total - prepaid_total);
+    Ok(SaleTotals {
+        factor,
+        other_taxes,
+        adjusted_tax,
+        line_extension,
+        tax_inclusive,
+        payable,
+        charge_total,
+        discount_total,
+        prepaid_total,
+    })
 }
 fn allowance_charges(
     charges: &[AllowanceCharge],
@@ -712,52 +765,32 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
         sales_agent,
         extra,
     } = context;
-    let (subtotal, tax, _) = totals(items);
-    let other_taxes = other_tax_total(items);
-    let (base_discount, base_charge, advance_discount) = base_adjustment_total(charges, discounts);
-    let factor = base_factor(items, base_discount + advance_discount, base_charge)?;
-    let gross_factor = base_factor(items, base_discount, base_charge)?;
-    let adjusted_tax = if factor == Decimal::ONE {
-        tax
-    } else {
-        rounded(tax * factor)
-    };
-    let gross_tax = if gross_factor == Decimal::ONE {
-        tax
-    } else {
-        rounded(tax * gross_factor)
-    };
-    let line_extension = rounded(subtotal - base_discount + base_charge);
-    let charge_total = rounded(adjustment_total(charges) - base_charge);
-    let discount_total = rounded(adjustment_total(discounts) - base_discount - advance_discount);
-    let prepaid_total: Decimal = prepaid.iter().map(|value| rounded(value.amount)).sum();
-    let tax_inclusive = rounded(line_extension + gross_tax + other_taxes);
-    let payable = rounded(tax_inclusive + charge_total - discount_total - prepaid_total);
+    let amounts = sale_totals(items, charges, discounts, prepaid)?;
     let global_other_taxes = global_other_tax_subtotals(items, currency);
-    let global_tax = global_tax_subtotals(items, currency, factor);
-    let allowance_total = if discount_total > Decimal::ZERO {
+    let global_tax = global_tax_subtotals(items, currency, amounts.factor);
+    let allowance_total = if amounts.discount_total > Decimal::ZERO {
         format!(
             "<cbc:AllowanceTotalAmount currencyID=\"{}\">{}</cbc:AllowanceTotalAmount>",
             e(currency),
-            money(discount_total)
+            money(amounts.discount_total)
         )
     } else {
         String::new()
     };
-    let charge_total_xml = if charge_total > Decimal::ZERO {
+    let charge_total_xml = if amounts.charge_total > Decimal::ZERO {
         format!(
             "<cbc:ChargeTotalAmount currencyID=\"{}\">{}</cbc:ChargeTotalAmount>",
             e(currency),
-            money(charge_total)
+            money(amounts.charge_total)
         )
     } else {
         String::new()
     };
-    let prepaid_total_xml = if prepaid_total > Decimal::ZERO {
+    let prepaid_total_xml = if amounts.prepaid_total > Decimal::ZERO {
         format!(
             "<cbc:PrepaidAmount currencyID=\"{}\">{}</cbc:PrepaidAmount>",
             e(currency),
-            money(prepaid_total)
+            money(amounts.prepaid_total)
         )
     } else {
         String::new()
@@ -765,7 +798,7 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
     let payable_xml = format!(
         "<cbc:PayableAmount currencyID=\"{}\">{}</cbc:PayableAmount>",
         e(currency),
-        money(payable)
+        money(amounts.payable)
     );
     let (root, line_tag, quantity_tag) = match document_type {
         "01" => ("Invoice", "InvoiceLine", "InvoicedQuantity"),
@@ -792,7 +825,7 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
         format!(
             "<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Contado</cbc:PaymentMeansID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms>",
             e(currency),
-            money(payable)
+            money(amounts.payable)
         )
     } else {
         payment_terms(installments, currency)
@@ -895,7 +928,7 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
         &format!(
             "<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount>{}{}</cac:TaxTotal>",
             e(currency),
-            money(adjusted_tax + other_taxes),
+            money(amounts.adjusted_tax + amounts.other_taxes),
             global_tax,
             global_other_taxes
         ),
@@ -905,9 +938,9 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
         &format!(
             "<cac:{monetary_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID=\"{}\">{}</cbc:TaxInclusiveAmount>{}{}{}{payable_xml}</cac:{monetary_tag}>",
             e(currency),
-            money(line_extension),
+            money(amounts.line_extension),
             e(currency),
-            money(tax_inclusive),
+            money(amounts.tax_inclusive),
             allowance_total,
             charge_total_xml,
             prepaid_total_xml

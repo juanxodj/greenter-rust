@@ -139,6 +139,43 @@ fn item() -> Item {
 }
 
 #[test]
+fn builds_qr_payload_from_invoice_and_note() {
+    let mut line = item();
+    line.charges.clear();
+    line.discounts.clear();
+    let date = jiff::civil::date(2026, 12, 11);
+    let invoice = Invoice::builder("F001-1", date, parties().0, parties().1)
+        .add_item(line.clone())
+        .build()
+        .unwrap();
+    assert_eq!(
+        invoice.qr_string("abc==").unwrap(),
+        "10703410001|01|F001|1|18.00|118.00|2026-12-11|6|20000000001|abc=="
+    );
+    assert_eq!(invoice.total().unwrap(), dec!(118));
+    let legend = invoice.legend_1000().unwrap();
+    assert_eq!(legend.code, "1000");
+    assert_eq!(legend.value, "SON CIENTO DIECIOCHO CON 00/100 SOLES");
+
+    let note = Note::builder(
+        "FC01-1",
+        date,
+        parties().0,
+        parties().1,
+        NoteKind::Credit,
+        "F001-1",
+    )
+    .reason("Corrección")
+    .add_item(line)
+    .build()
+    .unwrap();
+    assert!(note
+        .qr_string("hash")
+        .unwrap()
+        .starts_with("10703410001|07|FC01|1|18.00|118.00|2026-12-11|6|20000000001|hash"));
+}
+
+#[test]
 fn generates_invoice_and_note_specific_ubl_lines() {
     let (company, client) = parties();
     let invoice = Invoice::builder(

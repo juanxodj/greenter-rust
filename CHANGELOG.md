@@ -2,6 +2,20 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.3.0] - 2026-12-11
+
+- `Greenter::signed_document()` devuelve `SignedDocument` con el XML firmado y
+  su `ds:DigestValue`; `signed_xml()` se mantiene.
+- `Invoice` y `Note` exponen `total()`, `legend_1000()` y `qr_string(hash)`.
+  La cadena QR sigue los diez campos oficiales de SUNAT.
+- Nuevo módulo `letters` con `amount_in_words()` y `legend_1000()` para la
+  leyenda `1000` (importe en letras), con redondeo half-up.
+- `get_status_cdr()` async y `get_status_cdr_blocking()` para consultar el CDR
+  de facturas, boletas y notas. Solo producción; BETA/homologación devuelven un
+  error de validación.
+- `SunatEnvironment` expone endpoints por servicio: `bill_service()`,
+  `other_cpe_service()` y `consult_service()`.
+
 ## [0.2.3] - 2026-12-11
 
 - Los `TaxSubtotal` globales omiten `TaxExemptionReasonCode`; el código de

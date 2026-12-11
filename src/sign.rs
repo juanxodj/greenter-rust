@@ -55,7 +55,13 @@ impl Certificate {
     }
 }
 
-pub fn sign_xml(xml: &str, certificate: &Certificate) -> Result<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedDocument {
+    pub xml: String,
+    pub digest_value: String,
+}
+
+pub fn sign_document(xml: &str, certificate: &Certificate) -> Result<SignedDocument> {
     #[cfg(feature = "validate-xml")]
     crate::validation::validate_document(xml)?;
     let pem = certificate.pem()?;
@@ -64,7 +70,41 @@ pub fn sign_xml(xml: &str, certificate: &Certificate) -> Result<String> {
     let signed = signer
         .sign_xml(xml)
         .map_err(|e| GreenterError::Signature(e.to_string()))?;
-    insert_signature_in_extension(&signed)
+    let xml = insert_signature_in_extension(&signed)?;
+    let digest_value = extract_digest_value(&xml)?;
+    Ok(SignedDocument { xml, digest_value })
+}
+
+pub fn sign_xml(xml: &str, certificate: &Certificate) -> Result<String> {
+    Ok(sign_document(xml, certificate)?.xml)
+}
+
+fn extract_digest_value(xml: &str) -> Result<String> {
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    let mut in_digest = false;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(tag)) if tag.local_name().as_ref() == b"DigestValue" => {
+                in_digest = true;
+            }
+            Ok(Event::Text(text)) if in_digest => {
+                let value = String::from_utf8_lossy(text.as_ref()).trim().to_owned();
+                if !value.is_empty() {
+                    return Ok(value);
+                }
+            }
+            Ok(Event::End(tag)) if tag.local_name().as_ref() == b"DigestValue" => {
+                in_digest = false;
+            }
+            Ok(Event::Eof) => break,
+            Err(error) => return Err(GreenterError::Xml(error.to_string())),
+            _ => {}
+        }
+    }
+    Err(GreenterError::Signature(
+        "signed XML has no DigestValue".into(),
+    ))
 }
 
 fn insert_signature_in_extension(xml: &str) -> Result<String> {
@@ -149,7 +189,14 @@ fn extract_signature_events(xml: &str) -> Result<Vec<Event<'static>>> {
 
 #[cfg(test)]
 mod tests {
-    use super::insert_signature_in_extension;
+    use super::{extract_digest_value, insert_signature_in_extension};
+
+    #[test]
+    fn extracts_digest_value_from_signature() {
+        let xml = r#"<Invoice><ds:Signature xmlns:ds="urn:ds"><ds:SignedInfo><ds:Reference><ds:DigestValue>abc123==</ds:DigestValue></ds:Reference></ds:SignedInfo></ds:Signature></Invoice>"#;
+        assert_eq!(extract_digest_value(xml).unwrap(), "abc123==");
+        assert!(extract_digest_value("<Invoice/>").is_err());
+    }
 
     #[test]
     fn moves_signature_into_extension_content() {

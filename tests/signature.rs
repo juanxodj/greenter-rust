@@ -53,8 +53,12 @@ fn signs_invoice_and_places_signature_inside_ubl_extension() {
     let pfx = std::fs::read(std::env::var("GREENTER_TEST_PFX").unwrap()).unwrap();
     let password = std::env::var("GREENTER_TEST_PFX_PASSWORD").unwrap();
     let certificate = Certificate::from_pfx(&pfx, &password).unwrap();
-    let signed = greenter::sign::sign_xml(&invoice().xml().unwrap(), &certificate).unwrap();
-    assert!(signed.contains("<ext:ExtensionContent><ds:Signature"));
-    assert!(signed.contains("<ds:SignatureValue>"));
-    assert!(signed.contains("<ds:DigestValue>"));
+    let invoice = invoice();
+    let signed = greenter::sign::sign_document(&invoice.xml().unwrap(), &certificate).unwrap();
+    assert!(signed.xml.contains("<ext:ExtensionContent><ds:Signature"));
+    assert!(signed.xml.contains("<ds:SignatureValue>"));
+    assert!(signed.xml.contains("<ds:DigestValue>"));
+    assert!(!signed.digest_value.is_empty());
+    let qr = invoice.qr_string(&signed.digest_value).unwrap();
+    assert!(qr.ends_with(&format!("|{}", signed.digest_value)));
 }
