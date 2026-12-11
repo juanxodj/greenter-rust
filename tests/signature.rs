@@ -8,6 +8,9 @@ fn invoice() -> Invoice {
         Company {
             ruc: "10703410001".into(),
             name: "EMISOR DEMO".into(),
+            commercial_name: None,
+            telephone: None,
+            email: None,
             address: None,
         },
         Client {
