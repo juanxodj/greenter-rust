@@ -158,8 +158,9 @@ con una prueba en BETA.
 - [x] Eliminar `.replace("</Invoice>", …)` y generar el cierre según la raíz UBL.
 - [x] Estructurar con `quick_xml::Writer` el ensamblado de la raíz y del
   encabezado UBL.
-- [ ] Reemplazar los `format!` gigantes restantes de líneas y fragmentos por
-  un writer XML estructurado (`quick_xml::Writer`).
+- [x] Estructurar con `quick_xml::Writer` el ensamblado de las líneas UBL.
+- [ ] Reemplazar los `format!` restantes de fragmentos auxiliares por un writer
+  XML estructurado (`quick_xml::Writer`).
 - [x] Insertar la firma en `ext:ExtensionContent` sin búsquedas de texto
   (`src/sign.rs`).
 - [x] Eliminar el `DeflateEncoder` muerto de `zip_xml` (`src/client.rs`).

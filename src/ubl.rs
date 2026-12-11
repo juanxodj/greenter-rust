@@ -347,55 +347,123 @@ fn client_party(client: &crate::model::Client) -> String {
         e(&client.document_type), e(&client.document_number),
         e(&client.name), e(&client.name), e(&client.document_type), e(&client.document_number))
 }
-fn lines(items: &[Item], line_tag: &str, quantity_tag: &str, currency: &str) -> String {
-    items.iter().enumerate().map(|(n, i)| {
-        let amounts = line_amounts(i);
-        let line_total = amounts.subtotal;
-        let unit_price_with_tax = if i.quantity == Decimal::ZERO {
-            Decimal::ZERO
-        } else {
-            rounded(i.unit_price + amounts.igv / i.quantity)
-        };
-        let line_tax = amounts.igv;
-        let line_tax_total = amounts.igv + amounts.other_taxes;
-        let (tax_category_id, tax_exemption_code) = tax_category(i.tax_affectation);
-        let tax_percent = if is_taxed(i.tax_affectation) {
-            i.tax_percent
-        } else {
-            Decimal::ZERO
-        };
-        let price_type_code = if i.tax_affectation == TaxAffectation::Free {
-            "02"
-        } else {
-            "01"
-        };
-        let product_identification = format!(
+fn line_xml(
+    index: usize,
+    item: &Item,
+    line_tag: &str,
+    quantity_tag: &str,
+    currency: &str,
+) -> Result<String> {
+    let i = item;
+    let amounts = line_amounts(i);
+    let line_total = amounts.subtotal;
+    let unit_price_with_tax = if i.quantity == Decimal::ZERO {
+        Decimal::ZERO
+    } else {
+        rounded(i.unit_price + amounts.igv / i.quantity)
+    };
+    let line_tax = amounts.igv;
+    let line_tax_total = amounts.igv + amounts.other_taxes;
+    let (tax_category_id, tax_exemption_code) = tax_category(i.tax_affectation);
+    let tax_percent = if is_taxed(i.tax_affectation) {
+        i.tax_percent
+    } else {
+        Decimal::ZERO
+    };
+    let price_type_code = if i.tax_affectation == TaxAffectation::Free {
+        "02"
+    } else {
+        "01"
+    };
+    let product_identification = format!(
             "{}{}{}",
             i.product_code.as_ref().map(|code| format!("<cac:SellersItemIdentification><cbc:ID>{}</cbc:ID></cac:SellersItemIdentification>", e(code))).unwrap_or_default(),
             i.gtin.as_ref().map(|code| format!("<cac:StandardItemIdentification><cbc:ID schemeID=\"GTIN\">{}</cbc:ID></cac:StandardItemIdentification>", e(code))).unwrap_or_default(),
             i.sunat_code.as_ref().map(|code| format!("<cac:CommodityClassification><cbc:ItemClassificationCode>{}</cbc:ItemClassificationCode></cac:CommodityClassification>", e(code))).unwrap_or_default()
         );
-        let attributes = i.attributes.iter().map(|attribute| format!(
+    let attributes = i.attributes.iter().map(|attribute| format!(
             "<cac:AdditionalItemProperty><cbc:Name>{}</cbc:Name><cbc:NameCode>{}</cbc:NameCode>{}</cac:AdditionalItemProperty>",
             e(&attribute.name), e(&attribute.code),
             attribute.value.as_ref().map(|value| format!("<cbc:Value>{}</cbc:Value>", e(value))).unwrap_or_default()
         )).collect::<String>();
-        let item_adjustments = item_allowance_charges(i, currency);
-        let item_other_taxes = format!(
+    let item_adjustments = item_allowance_charges(i, currency);
+    let item_other_taxes = format!(
             "{}{}{}",
             i.isc_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>2000</cbc:ID><cbc:Name>ISC</cbc:Name><cbc:TaxTypeCode>EXC</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default(),
             i.icbper_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>7152</cbc:ID><cbc:Name>ICBPER</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default(),
             i.other_tax_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>9999</cbc:ID><cbc:Name>OTROS</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default()
         );
-        let line = format!("<cac:{line_tag}><cbc:ID>{}</cbc:ID><cbc:{quantity_tag} unitCode=\"{}\">{}</cbc:{quantity_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount><cbc:PriceTypeCode>{price_type_code}</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference>{}<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{tax_category_id}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>{tax_exemption_code}</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>{}</cac:TaxTotal><cac:Item><cbc:Description>{}</cbc:Description>{}<cac:ClassifiedTaxCategory><cbc:ID>{tax_category_id}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>{tax_exemption_code}</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory>{}</cac:Item><cac:Price><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount></cac:Price></cac:{line_tag}>",
-              n + 1, e(&i.unit_code), money(i.quantity),
-             e(currency), money(line_total), e(currency), money(unit_price_with_tax),
-              item_adjustments, e(currency), money(line_tax_total), e(currency), money(line_total),
-               e(currency), money(line_tax), money(tax_percent),
-              e(&i.description), product_identification,
-               money(tax_percent), item_other_taxes, attributes, e(currency), money(i.unit_price));
-        line
-    }).collect()
+    let mut writer = Writer::new(Vec::new());
+    writer.write_event(Event::Start(BytesStart::new(format!("cac:{line_tag}"))))?;
+    write_fragment(&mut writer, &format!("<cbc:ID>{}</cbc:ID>", index + 1))?;
+
+    let quantity_name = format!("cbc:{quantity_tag}");
+    let mut quantity = BytesStart::new(quantity_name.as_str());
+    quantity.push_attribute(("unitCode", i.unit_code.as_str()));
+    writer.write_event(Event::Start(quantity))?;
+    write_fragment(&mut writer, &money(i.quantity))?;
+    writer.write_event(Event::End(BytesEnd::new(quantity_name)))?;
+
+    write_fragment(
+        &mut writer,
+        &format!(
+            "<cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount>",
+            e(currency),
+            money(line_total)
+        ),
+    )?;
+    write_fragment(
+            &mut writer,
+            &format!(
+                "<cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount><cbc:PriceTypeCode>{price_type_code}</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference>",
+                e(currency),
+                money(unit_price_with_tax)
+            ),
+        )?;
+    write_fragment(&mut writer, &item_adjustments)?;
+    write_fragment(
+            &mut writer,
+            &format!(
+                "<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{tax_category_id}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>{tax_exemption_code}</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>{}</cac:TaxTotal>",
+                e(currency),
+                money(line_tax_total),
+                e(currency),
+                money(line_total),
+                e(currency),
+                money(line_tax),
+                money(tax_percent),
+                item_other_taxes
+            ),
+        )?;
+    write_fragment(
+            &mut writer,
+            &format!(
+                "<cac:Item><cbc:Description>{}</cbc:Description>{}<cac:ClassifiedTaxCategory><cbc:ID>{tax_category_id}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>{tax_exemption_code}</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory>{}</cac:Item>",
+                e(&i.description),
+                product_identification,
+                money(tax_percent),
+                attributes
+            ),
+        )?;
+    write_fragment(
+        &mut writer,
+        &format!(
+            "<cac:Price><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount></cac:Price>",
+            e(currency),
+            money(i.unit_price)
+        ),
+    )?;
+    writer.write_event(Event::End(BytesEnd::new(format!("cac:{line_tag}"))))?;
+    String::from_utf8(writer.into_inner())
+        .map_err(|error| crate::error::GreenterError::Xml(error.to_string()))
+}
+
+fn lines(items: &[Item], line_tag: &str, quantity_tag: &str, currency: &str) -> Result<String> {
+    let mut output = String::new();
+    for (index, item) in items.iter().enumerate() {
+        output.push_str(&line_xml(index, item, line_tag, quantity_tag, currency)?);
+    }
+    Ok(output)
 }
 struct HeaderContext<'a> {
     id: &'a str,
@@ -560,7 +628,7 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
         advanced_references(order_reference, despatches),
         prepaid_payments(prepaid, currency)
     );
-    let rendered_lines = lines(items, line_tag, quantity_tag, currency);
+    let rendered_lines = lines(items, line_tag, quantity_tag, currency)?;
     let mut writer = Writer::new(Vec::new());
     writer.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)))?;
 
