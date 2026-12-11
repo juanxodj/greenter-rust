@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [Unreleased]
+
+- Facturas y notas se validan también en `xml()`, incluso si se modificaron
+  sus campos públicos después de construirse; el envío reutiliza esa ruta.
+- El umbral de identificación de S/700 para boletas se evalúa solo en PEN;
+  otras monedas requieren conversión externa para aplicar un equivalente.
+
 ## [0.1.7] - 2026-12-11
 
 - Eliminado el campo sin uso `Item.tax_code`; el código SUNAT se deriva de

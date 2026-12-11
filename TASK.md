@@ -294,10 +294,12 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
     `tax_affectation`.
   - `validation::line_total` reutiliza `ubl::line_amounts`, sin duplicar el
     cálculo ni la lista de afectaciones gravadas.
-- [ ] **Validación no evitable**: los campos públicos permiten construir un
-  `Invoice` o una `Note` sin pasar por `build()`. Validar en `xml()` o en
-  `Greenter::send*`, o hacer privados los campos.
-- [ ] **Tope de S/700 por moneda**: la regla de boletas compara 700 sin importar la
-  moneda; aplicarla solo en PEN o convertir con el tipo de cambio.
+- [x] **Validación no evitable**: `Invoice::xml()` y `Note::xml()` vuelven a
+  validar los campos públicos antes de serializar; `signed_xml()` y los
+  envíos async/blocking pasan por `xml()`. Tests mutan documentos después
+  de `build()` para comprobar que se rechazan.
+- [x] **Tope de S/700 por moneda**: se compara el total con 700 solo para
+  boletas en PEN. No se aplica el umbral en otras monedas sin un tipo de
+  cambio; tests cubren PEN (700 y 700.01), USD y EUR.
 - [ ] **Migrar de `chrono` a `time` o `jiff`** y quitar `RUSTSEC-2026-0543` de
   `deny.toml` (también figura en P2).

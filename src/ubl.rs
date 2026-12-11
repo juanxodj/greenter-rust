@@ -932,6 +932,7 @@ impl Document for Invoice {
         )
     }
     fn xml(&self) -> Result<String> {
+        crate::validation::validate_invoice(self)?;
         let date = self.issue_date.format("%Y-%m-%d").to_string();
         header(HeaderContext {
             id: &self.id,
@@ -978,6 +979,7 @@ impl Document for Note {
         format!("{}-{code}-{}", self.company.ruc, self.id)
     }
     fn xml(&self) -> Result<String> {
+        crate::validation::validate_note(self)?;
         if self.order_reference.is_some() {
             return Err(crate::error::GreenterError::Validation(
                 "OrderReference is not supported by the UBL CreditNote/DebitNote schema".into(),

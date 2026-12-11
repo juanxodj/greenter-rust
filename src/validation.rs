@@ -1,5 +1,5 @@
 use crate::{
-    catalog::{DocumentIdType, DocumentType},
+    catalog::{Currency, DocumentIdType, DocumentType},
     error::{GreenterError, Result},
     model::{Invoice, Note},
 };
@@ -158,7 +158,9 @@ pub fn validate_invoice(invoice: &Invoice) -> Result<()> {
         )?;
     }
 
-    if matches!(invoice.document_type, DocumentType::Receipt) {
+    if matches!(invoice.document_type, DocumentType::Receipt)
+        && matches!(invoice.currency, Currency::Pen)
+    {
         let total: Decimal = invoice.items.iter().map(line_total).sum::<Decimal>()
             + invoice
                 .charges
@@ -241,8 +243,9 @@ pub fn validate_xsd(xml: &str, schema: &str) -> Result<()> {
 mod tests {
     use super::{validate_document, validate_invoice, validate_note, validate_ruc};
     use crate::{
-        catalog::{DocumentIdType, TaxAffectation},
+        catalog::{Currency, DocumentIdType, TaxAffectation},
         model::{Client, Company, Invoice, Item, Note, NoteKind},
+        ubl::Document,
     };
     use chrono::NaiveDate;
     use rust_decimal_macros::dec;
@@ -340,6 +343,91 @@ mod tests {
         .add_item(item(dec!(700)))
         .build();
         assert!(identified.is_ok());
+    }
+
+    #[test]
+    fn receipt_identification_threshold_only_applies_to_pen() {
+        let anonymous = Client {
+            document_type: DocumentIdType::Other,
+            document_number: String::new(),
+            name: "PUBLICO GENERAL".into(),
+            address: None,
+        };
+        let receipt = |currency, amount| {
+            let mut exempt = item(amount);
+            exempt.tax_affectation = TaxAffectation::Exonerated;
+            Invoice::builder(
+                "B001-3",
+                NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+                company(),
+                anonymous.clone(),
+            )
+            .boleta()
+            .currency(currency)
+            .add_item(exempt)
+            .build()
+        };
+
+        assert!(receipt(Currency::Pen, dec!(700)).is_ok());
+        assert!(receipt(Currency::Pen, dec!(700.01)).is_err());
+        assert!(receipt(Currency::Usd, dec!(701)).is_ok());
+        assert!(receipt(Currency::Eur, dec!(701)).is_ok());
+    }
+
+    #[test]
+    fn xml_revalidates_public_invoice_fields() {
+        let mut invoice = Invoice::builder(
+            "F001-4",
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            company(),
+            client(DocumentIdType::TaxId),
+        )
+        .add_item(item(dec!(100)))
+        .build()
+        .unwrap();
+        assert!(invoice.xml().is_ok());
+        invoice.id = "B001-4".into();
+        assert!(invoice.xml().is_err());
+
+        invoice.id = "F001-4".into();
+        invoice.company.ruc = "10703410002".into();
+        assert!(invoice.xml().is_err());
+
+        let mut anonymous_receipt = Invoice::builder(
+            "B001-4",
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            company(),
+            client(DocumentIdType::NationalId),
+        )
+        .boleta()
+        .add_item(item(dec!(700)))
+        .build()
+        .unwrap();
+        anonymous_receipt.client.document_type = DocumentIdType::Other;
+        anonymous_receipt.client.document_number.clear();
+        assert!(anonymous_receipt.xml().is_err());
+    }
+
+    #[test]
+    fn xml_revalidates_public_note_fields() {
+        let mut note = Note::builder(
+            "FC01-5",
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            company(),
+            client(DocumentIdType::TaxId),
+            NoteKind::Credit,
+            "F001-5",
+        )
+        .reason("Corrección")
+        .add_item(item(dec!(100)))
+        .build()
+        .unwrap();
+        assert!(note.xml().is_ok());
+        note.reference_type = "03".into();
+        assert!(note.xml().is_err());
+        note.reference_type = "01".into();
+        note.company.ruc = "10703410002".into();
+        assert!(note.xml().is_err());
     }
 
     #[test]
