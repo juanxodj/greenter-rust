@@ -45,8 +45,8 @@ Greenter PHP, no en XML construido por ensayo y error.
   canonicalización de `SignedInfo` y verificación de la firma.
 - [x] Emitir en UBL los campos opcionales de modelo:
   `operation_type`, `issue_time`, `due_date`, `legends` y `observation`.
-- [ ] Diferenciar completamente `Invoice`, `CreditNote` y `DebitNote`
-  (elementos de líneas, cantidades y totales).
+- [x] Diferenciar `Invoice`, `CreditNote` y `DebitNote` en raíz, líneas,
+  cantidades y total monetario.
 - [x] Crear ejemplo ejecutable `examples/credit_note.rs`.
 - [x] Enviar nota de crédito a BETA:
   `10703410001-07-FC01-1`, CDR `0`, aceptada.
@@ -81,7 +81,7 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Añadir consulta de estado/ticket (`getStatus`).
 - [x] Añadir resúmenes diarios y bajas.
 - [ ] Añadir validación XSD/XSLT opcional.
-- [ ] Añadir CI, auditoría de dependencias y documentación de seguridad.
+- [x] Añadir CI, configuración de `cargo-deny` y documentación de seguridad.
 
 ## Validaciones ejecutadas
 

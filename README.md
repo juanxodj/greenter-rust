@@ -48,3 +48,27 @@ conformance tests against SUNAT fixtures and a real homologación certificate.
 The service must not be used with production credentials until that validation
 has been completed.
 
+
+## Daily summaries, voided documents and XML validation
+
+`send_summary()` submits a daily summary or voided document and returns a
+SUNAT ticket. Use `get_status(ticket)` to retrieve its processing status.
+
+The optional `validate-xml` feature validates XML well-formedness and the
+minimum SUNAT UBL structure before signing:
+
+```toml
+greenter = { version = "0.1", features = ["validate-xml"] }
+```
+
+Development checks:
+
+```text
+cargo fmt --all -- --check
+cargo check --all-targets --all-features
+cargo test --all-features
+cargo deny check
+```
+
+BETA examples require runtime credentials and certificate variables; no
+certificate or production credential is committed to the repository.
