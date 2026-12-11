@@ -344,3 +344,69 @@ Observaciones menores; ninguna afecta a la aceptación actual en SUNAT BETA.
 - [x] **XSD al publicar**: `publish.yml` reutiliza la composite action
   `.github/actions/prepare-xsd`, que descarga UBL 2.1 y SUNAT 2.0 con checksum
   antes de ejecutar los tests.
+
+## Roadmap de paridad con Greenter PHP (2026-12-11)
+
+Comparación con https://github.com/thegreenter/greenter y https://greenter.dev.
+Cada fase debe cerrarse con tests, snapshots y, cuando aplique, validación XSD
+y una prueba en BETA.
+
+### Fase 1 — Hash, QR y consulta de CDR (poco esfuerzo, mucho valor)
+
+- [ ] Extraer el `DigestValue` (hash) del XML firmado y exponerlo en la API
+  (p. ej. `Greenter::signed_document()` → XML + hash).
+- [ ] Generar la cadena del QR de la representación impresa:
+  `RUC|tipo|serie|número|IGV|total|fecha|tipo doc cliente|nro doc cliente|hash`.
+  Opcional: generar la imagen del QR con una feature `qr`.
+- [ ] Implementar `getStatusCdr` (consulta de CDR por RUC, tipo, serie y
+  número) contra `ol-it-wsconscpegem/billConsultService`, en async y blocking.
+  Solo existe en producción y para facturas y sus notas; documentarlo.
+- [ ] Ampliar `SunatEnvironment` con un endpoint por servicio: facturas,
+  retención/percepción y consulta de CDR, en Beta y producción.
+- [ ] Añadir un helper para la leyenda `1000` (monto en letras).
+
+### Fase 2 — Retención, percepción y resumen de reversiones
+
+- [ ] Modelo y XML de **Retención (20)** con namespaces SUNAT (`Retention-1`).
+- [ ] Modelo y XML de **Percepción (40)** (`Perception-1`).
+- [ ] Envío por `sendBill` al endpoint `ol-ti-itemision-otroscpe-gem` y
+  lectura de su CDR.
+- [ ] **Resumen de reversiones (RR)**: modelo, XML y envío por `sendSummary`
+  con consulta de ticket (mismo flujo que la RA).
+- [ ] Validaciones de negocio, snapshots, XSD de SUNAT y pruebas en BETA.
+
+### Fase 3 — Parser de XML
+
+- [ ] Parsear XML UBL 2.1 a los modelos de Rust: factura, boleta, notas, RC, RA
+  y, después, retención, percepción y guía.
+- [ ] Test de ida y vuelta: generar → parsear → regenerar, y comparar.
+- [ ] Caso de uso: leer comprobantes recibidos de proveedores y reprocesar
+  documentos guardados.
+
+### Fase 4 — Representación impresa (feature opcional `report`)
+
+- [ ] Plantillas HTML (`askama` o `tera`) para factura, boleta, notas, guía,
+  retención y percepción, con el QR y el hash de la fase 1.
+- [ ] Generación de PDF sin wkhtmltopdf (`typst` o `printpdf`).
+- [ ] Formatos A4 y ticket de 80 mm.
+
+### Transversal
+
+- [ ] Completar `sunat_error_description` con la tabla oficial de errores y
+  observaciones (equivalente a `greenter/sunat-catalog`).
+- [ ] Incorporar más reglas oficiales de validación de SUNAT
+  (`reglas-validacion-sunat`) en `validation.rs`.
+- [ ] Replicar en BETA los ejemplos de Greenter que aún no se han probado:
+  exportación, contingencia, ICBPER, detracción, forma de pago a crédito.
+- [ ] Evaluar una API de consulta de validez de comprobantes (REST SUNAT con
+  OAuth) para validar comprobantes de proveedores.
+
+### Fase 5 — Guía de remisión electrónica (GRE) por la API REST de SUNAT
+
+- [ ] Modelo y XML UBL 2.1 `DespatchAdvice` para la **guía remitente (09)** y la
+  **guía transportista (31)**: traslado, envío, vehículos, conductores, puntos
+  de partida y llegada, y documentos relacionados.
+- [ ] Cliente REST de GRE con autenticación OAuth2 (obtener y renovar el token
+  con client_id/secret y usuario SOL).
+- [ ] Envío del ZIP, consulta del ticket y descarga del CDR.
+- [ ] Validaciones de negocio, snapshots, XSD y pruebas en BETA.
