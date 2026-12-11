@@ -1,8 +1,8 @@
 use chrono::NaiveDate;
 use greenter::cdr::parse_cdr;
 use greenter::{
-    AllowanceCharge, Client, Company, Document, DocumentReference, Invoice, Item, Note, NoteKind,
-    PaymentInstallment, PrepaidPayment,
+    AllowanceCharge, Client, Company, DespatchReference, Detraccion, Document, DocumentReference,
+    Invoice, Item, Note, NoteKind, PaymentInstallment, PaymentMeans, Perception, PrepaidPayment,
 };
 
 #[test]
@@ -147,6 +147,45 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     assert!(commercial_xml.contains("<cac:PrepaidPayment>"));
     assert!(commercial_xml.contains("<cbc:ID>OC-123</cbc:ID>"));
     assert!(commercial_xml.contains("<cbc:AllowanceTotalAmount"));
+
+    let advanced = Invoice::builder(
+        "F001-4",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        parties().0,
+        parties().1,
+    )
+    .order_reference("OC-456")
+    .despatch(DespatchReference {
+        id: "T001-99".into(),
+        document_type: "09".into(),
+    })
+    .payment_means(PaymentMeans {
+        code: "001".into(),
+        authorization: Some("OP-77".into()),
+    })
+    .detraccion(Detraccion {
+        payment_code: "001".into(),
+        bank_account: "0001234567".into(),
+        good_service_code: "037".into(),
+        percent: 12.0,
+        amount: 12.0,
+    })
+    .perception(Perception {
+        regime_code: "01".into(),
+        percent: 2.0,
+        base_amount: 100.0,
+        amount: 2.0,
+        total_amount: 120.0,
+    })
+    .add_item(item())
+    .build()
+    .unwrap();
+    let advanced_xml = advanced.xml().unwrap();
+    assert!(advanced_xml.contains("<cac:OrderReference>"));
+    assert!(advanced_xml.contains("<cac:DespatchDocumentReference>"));
+    assert!(advanced_xml.contains("<cbc:PaymentMeansCode>001</cbc:PaymentMeansCode>"));
+    assert!(advanced_xml.contains("<cbc:ID>Detraccion</cbc:ID>"));
+    assert!(advanced_xml.contains("<cbc:ID>Percepcion</cbc:ID>"));
 
     let receipt = Invoice::builder(
         "B001-1",

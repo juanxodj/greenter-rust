@@ -76,6 +76,36 @@ pub struct DocumentReference {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DespatchReference {
+    pub id: String,
+    pub document_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaymentMeans {
+    pub code: String,
+    pub authorization: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Detraccion {
+    pub payment_code: String,
+    pub bank_account: String,
+    pub good_service_code: String,
+    pub percent: f64,
+    pub amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Perception {
+    pub regime_code: String,
+    pub percent: f64,
+    pub base_amount: f64,
+    pub amount: f64,
+    pub total_amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Invoice {
     pub id: String,
     pub document_type: String,
@@ -94,6 +124,11 @@ pub struct Invoice {
     pub installments: Vec<PaymentInstallment>,
     pub prepaid_payments: Vec<PrepaidPayment>,
     pub references: Vec<DocumentReference>,
+    pub order_reference: Option<String>,
+    pub despatches: Vec<DespatchReference>,
+    pub payment_means: Option<PaymentMeans>,
+    pub detraccion: Option<Detraccion>,
+    pub perception: Option<Perception>,
 }
 
 impl Invoice {
@@ -122,6 +157,11 @@ impl Invoice {
                 installments: vec![],
                 prepaid_payments: vec![],
                 references: vec![],
+                order_reference: None,
+                despatches: vec![],
+                payment_means: None,
+                detraccion: None,
+                perception: None,
             },
         }
     }
@@ -190,6 +230,26 @@ impl InvoiceBuilder {
         self.invoice.references.push(reference);
         self
     }
+    pub fn order_reference(mut self, value: impl Into<String>) -> Self {
+        self.invoice.order_reference = Some(value.into());
+        self
+    }
+    pub fn despatch(mut self, value: DespatchReference) -> Self {
+        self.invoice.despatches.push(value);
+        self
+    }
+    pub fn payment_means(mut self, value: PaymentMeans) -> Self {
+        self.invoice.payment_means = Some(value);
+        self
+    }
+    pub fn detraccion(mut self, value: Detraccion) -> Self {
+        self.invoice.detraccion = Some(value);
+        self
+    }
+    pub fn perception(mut self, value: Perception) -> Self {
+        self.invoice.perception = Some(value);
+        self
+    }
     pub fn build(self) -> crate::error::Result<Invoice> {
         if self.invoice.items.is_empty() {
             return Err(crate::error::GreenterError::Validation(
@@ -221,6 +281,11 @@ pub struct Note {
     pub installments: Vec<PaymentInstallment>,
     pub prepaid_payments: Vec<PrepaidPayment>,
     pub references: Vec<DocumentReference>,
+    pub order_reference: Option<String>,
+    pub despatches: Vec<DespatchReference>,
+    pub payment_means: Option<PaymentMeans>,
+    pub detraccion: Option<Detraccion>,
+    pub perception: Option<Perception>,
 }
 
 impl Note {
@@ -253,6 +318,11 @@ impl Note {
                 installments: vec![],
                 prepaid_payments: vec![],
                 references: vec![],
+                order_reference: None,
+                despatches: vec![],
+                payment_means: None,
+                detraccion: None,
+                perception: None,
             },
         }
     }
@@ -314,6 +384,26 @@ impl NoteBuilder {
     }
     pub fn reference(mut self, reference: DocumentReference) -> Self {
         self.note.references.push(reference);
+        self
+    }
+    pub fn order_reference(mut self, value: impl Into<String>) -> Self {
+        self.note.order_reference = Some(value.into());
+        self
+    }
+    pub fn despatch(mut self, value: DespatchReference) -> Self {
+        self.note.despatches.push(value);
+        self
+    }
+    pub fn payment_means(mut self, value: PaymentMeans) -> Self {
+        self.note.payment_means = Some(value);
+        self
+    }
+    pub fn detraccion(mut self, value: Detraccion) -> Self {
+        self.note.detraccion = Some(value);
+        self
+    }
+    pub fn perception(mut self, value: Perception) -> Self {
+        self.note.perception = Some(value);
         self
     }
     pub fn build(self) -> crate::error::Result<Note> {

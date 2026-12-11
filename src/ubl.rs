@@ -1,8 +1,8 @@
 use crate::{
     error::Result,
     model::{
-        AllowanceCharge, DocumentReference, Invoice, Item, Legend, Note, PaymentInstallment,
-        PrepaidPayment, Summary, Voided,
+        AllowanceCharge, DespatchReference, Detraccion, DocumentReference, Invoice, Item, Legend,
+        Note, PaymentInstallment, PaymentMeans, Perception, PrepaidPayment, Summary, Voided,
     },
 };
 use quick_xml::escape::escape;
@@ -72,6 +72,41 @@ fn references(values: &[DocumentReference]) -> String {
         e(&value.id), e(&value.document_type)
     )).collect()
 }
+fn advanced_references(
+    order: Option<&str>,
+    despatches: &[DespatchReference],
+    means: Option<&PaymentMeans>,
+    detraccion: Option<&Detraccion>,
+    perception: Option<&Perception>,
+    currency: &str,
+) -> String {
+    let order = order
+        .map(|id| {
+            format!(
+                "<cac:OrderReference><cbc:ID>{}</cbc:ID></cac:OrderReference>",
+                e(id)
+            )
+        })
+        .unwrap_or_default();
+    let despatches = despatches.iter().map(|value| format!(
+        "<cac:DespatchDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode></cac:DespatchDocumentReference>",
+        e(&value.id), e(&value.document_type)
+    )).collect::<String>();
+    let means = means.map(|value| format!(
+        "<cac:PaymentMeans><cbc:PaymentMeansCode>{}</cbc:PaymentMeansCode>{}</cac:PaymentMeans>",
+        e(&value.code),
+        value.authorization.as_ref().map(|id| format!("<cbc:PaymentID>{}</cbc:PaymentID>", e(id))).unwrap_or_default()
+    )).unwrap_or_default();
+    let detraccion = detraccion.map(|value| format!(
+        "<cac:PaymentMeans><cbc:ID>Detraccion</cbc:ID><cbc:PaymentMeansCode>{}</cbc:PaymentMeansCode><cac:PayeeFinancialAccount><cbc:ID>{}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans><cac:PaymentTerms><cbc:ID>Detraccion</cbc:ID><cbc:PaymentMeansID>{}</cbc:PaymentMeansID><cbc:PaymentPercent>{:.2}</cbc:PaymentPercent><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms>",
+        e(&value.payment_code), e(&value.bank_account), e(&value.good_service_code), value.percent, e(currency), money(value.amount)
+    )).unwrap_or_default();
+    let perception = perception.map(|value| format!(
+        "<cac:PaymentTerms><cbc:ID>Percepcion</cbc:ID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms><cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:AllowanceChargeReasonCode>{}</cbc:AllowanceChargeReasonCode><cbc:MultiplierFactorNumeric>{:.5}</cbc:MultiplierFactorNumeric><cbc:Amount currencyID=\"{}\">{}</cbc:Amount><cbc:BaseAmount currencyID=\"{}\">{}</cbc:BaseAmount></cac:AllowanceCharge>",
+        e(currency), money(value.total_amount), e(&value.regime_code), value.percent, e(currency), money(value.amount), e(currency), money(value.base_amount)
+    )).unwrap_or_default();
+    format!("{order}{despatches}{means}{detraccion}{perception}")
+}
 fn party(company: &crate::model::Company) -> String {
     let address = company.address.as_ref().map(|a| format!(
         "<cac:PostalAddress><cbc:ID>{}</cbc:ID><cbc:StreetName>{}</cbc:StreetName><cbc:CityName>{}</cbc:CityName><cbc:CountrySubentity>{}</cbc:CountrySubentity><cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country></cac:PostalAddress>",
@@ -117,6 +152,11 @@ fn header(
     installments: &[PaymentInstallment],
     prepaid: &[PrepaidPayment],
     document_references: &[DocumentReference],
+    order_reference: Option<&str>,
+    despatches: &[DespatchReference],
+    payment_means: Option<&PaymentMeans>,
+    detraccion: Option<&Detraccion>,
+    perception: Option<&Perception>,
     extra: &str,
 ) -> String {
     let (subtotal, tax) = total(items);
@@ -177,8 +217,16 @@ fn header(
             .unwrap_or_default()
     );
     let document_extras = format!(
-        "{}{}{}{}",
+        "{}{}{}{}{}",
         references(document_references),
+        advanced_references(
+            order_reference,
+            despatches,
+            payment_means,
+            detraccion,
+            perception,
+            currency
+        ),
         prepaid_payments(prepaid, currency),
         allowance_charges(charges, discounts, currency),
         payment_terms
@@ -249,6 +297,11 @@ impl Document for Invoice {
             &self.installments,
             &self.prepaid_payments,
             &self.references,
+            self.order_reference.as_deref(),
+            &self.despatches,
+            self.payment_means.as_ref(),
+            self.detraccion.as_ref(),
+            self.perception.as_ref(),
             "",
         ))
     }
@@ -290,6 +343,11 @@ impl Document for Note {
             &self.installments,
             &self.prepaid_payments,
             &self.references,
+            self.order_reference.as_deref(),
+            &self.despatches,
+            self.payment_means.as_ref(),
+            self.detraccion.as_ref(),
+            self.perception.as_ref(),
             &extra,
         ))
     }

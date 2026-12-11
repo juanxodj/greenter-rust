@@ -49,6 +49,7 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Emitir descuentos y cargos globales (`AllowanceCharge`).
 - [x] Emitir cuotas (`PaymentTerms`) y anticipos (`PrepaidPayment`).
 - [x] Emitir referencias documentales adicionales.
+- [x] Emitir orden de compra, guías, medios de pago, detracción y percepción.
 - [x] Diferenciar `Invoice`, `CreditNote` y `DebitNote` en raíz, líneas,
   cantidades y total monetario.
 - [x] Crear ejemplo ejecutable `examples/credit_note.rs`.
