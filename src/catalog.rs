@@ -10,11 +10,13 @@ pub fn sunat_error_description(code: &str) -> Option<&'static str> {
         "0151" => "El nombre del archivo ZIP es incorrecto",
         "0306" => "No se puede leer o parsear el archivo XML",
         "1008" => "El comprobante no existe",
+        "0101" => "El usuario o la clave SOL son inválidos",
         "2220" => "El ID del documento no coincide con el nombre del archivo",
         "2308" => "El tipo de documento de la baja es inválido",
         "2371" => "El comprobante fue rechazado por SUNAT",
         "2992" => "Falta la tasa del tributo de la línea",
         "4000" => "Error en la autenticación de SUNAT",
+        "4032" => "El certificado digital no es válido",
         _ => return None,
     })
 }
