@@ -13,6 +13,7 @@ use quick_xml::{
     Reader, Writer,
 };
 use rust_decimal::Decimal;
+use rust_decimal::RoundingStrategy;
 
 pub trait Document {
     fn id(&self) -> &str;
@@ -37,7 +38,7 @@ fn write_fragment(writer: &mut Writer<Vec<u8>>, fragment: &str) -> Result<()> {
 const MONEY_SCALE: u32 = 2;
 
 fn rounded(value: Decimal) -> Decimal {
-    value.round_dp(MONEY_SCALE)
+    value.round_dp_with_strategy(MONEY_SCALE, RoundingStrategy::MidpointAwayFromZero)
 }
 
 fn money(v: Decimal) -> String {
@@ -484,7 +485,12 @@ fn line_xml(
     let mut quantity = BytesStart::new(quantity_name.as_str());
     quantity.push_attribute(("unitCode", i.unit_code.as_str()));
     writer.write_event(Event::Start(quantity))?;
-    write_fragment(&mut writer, &money(i.quantity))?;
+    // Keep the two-decimal representation for whole quantities, but never
+    // round away fractional digits used to calculate the line amount.
+    write_fragment(
+        &mut writer,
+        &format!("{:.*}", i.quantity.scale().max(2) as usize, i.quantity),
+    )?;
     writer.write_event(Event::End(BytesEnd::new(quantity_name)))?;
 
     write_fragment(

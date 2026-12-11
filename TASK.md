@@ -252,10 +252,10 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
 
 ### R2 — Medios
 
-- [ ] **Decimales de la cantidad**: `money(i.quantity)` redondea a 2 decimales
+- [x] **Decimales de la cantidad**: `money(i.quantity)` redondea a 2 decimales
   (1.125 → `1.12`) mientras que el total de la línea usa el valor completo.
   Emitir la cantidad sin redondear (SUNAT admite hasta 10 decimales).
-- [ ] **Redondeo half-up**: `Decimal::round_dp` usa redondeo bancario
+- [x] **Redondeo half-up**: `Decimal::round_dp` usa redondeo bancario
   (0.125 → 0.12). Usar
   `round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)`, como
   Greenter PHP.

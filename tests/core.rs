@@ -45,6 +45,52 @@ fn generated_invoice_contains_reference_structure() {
     assert!(fixture.contains("<cac:InvoiceLine/>"));
 }
 
+#[test]
+fn preserves_fractional_quantities_in_invoice_and_note_lines() {
+    let mut detail = item();
+    detail.quantity = dec!(1.125);
+    detail.charges.clear();
+    detail.discounts.clear();
+    let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    let invoice = Invoice::builder("F001-12", date, parties().0, parties().1)
+        .add_item(detail.clone())
+        .build()
+        .unwrap();
+    let note = Note::builder(
+        "FC01-12",
+        date,
+        parties().0,
+        parties().1,
+        NoteKind::Credit,
+        "F001-1",
+    )
+    .reason("Corrección")
+    .add_item(detail)
+    .build()
+    .unwrap();
+    assert!(invoice
+        .xml()
+        .unwrap()
+        .contains("<cbc:InvoicedQuantity unitCode=\"NIU\">1.125</cbc:InvoicedQuantity>"));
+    assert!(note
+        .xml()
+        .unwrap()
+        .contains("<cbc:CreditedQuantity unitCode=\"NIU\">1.125</cbc:CreditedQuantity>"));
+    let precise = Invoice::builder("F001-13", date, parties().0, parties().1)
+        .add_item(Item {
+            quantity: dec!(1.1234567890),
+            charges: vec![],
+            discounts: vec![],
+            ..item()
+        })
+        .build()
+        .unwrap();
+    assert!(precise
+        .xml()
+        .unwrap()
+        .contains("<cbc:InvoicedQuantity unitCode=\"NIU\">1.1234567890</cbc:InvoicedQuantity>"));
+}
+
 fn parties() -> (Company, Client) {
     (
         Company {
@@ -387,6 +433,30 @@ fn rounds_each_line_before_summing_totals() {
 }
 
 #[test]
+fn rounds_half_cent_away_from_zero_in_monetary_totals() {
+    let invoice = Invoice::builder(
+        "F001-9",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        parties().0,
+        parties().1,
+    )
+    .add_item(Item {
+        unit_price: dec!(0.125),
+        tax_percent: dec!(0),
+        charges: vec![],
+        discounts: vec![],
+        ..item()
+    })
+    .build()
+    .unwrap();
+    let xml = invoice.xml().unwrap();
+    assert!(
+        xml.contains("<cbc:LineExtensionAmount currencyID=\"PEN\">0.13</cbc:LineExtensionAmount>")
+    );
+    assert!(xml.contains("<cbc:PayableAmount currencyID=\"PEN\">0.13</cbc:PayableAmount>"));
+}
+
+#[test]
 fn payable_and_contado_include_adjustments_and_other_taxes() {
     let (company, client) = parties();
     let mut taxed = item();
@@ -687,11 +757,19 @@ fn validates_advanced_documents_against_external_ubl_schemas() {
         })
         .build()
         .unwrap();
+    let fractional_invoice = Invoice::builder("F001-24", date, parties().0, parties().1)
+        .add_item(Item {
+            quantity: dec!(1.125),
+            ..item()
+        })
+        .build()
+        .unwrap();
     for (name, xml) in [
         ("Invoice", invoice.xml().unwrap()),
         ("Invoice", free_invoice.xml().unwrap()),
         ("Invoice", exonerated_invoice.xml().unwrap()),
         ("Invoice", unaffected_invoice.xml().unwrap()),
+        ("Invoice", fractional_invoice.xml().unwrap()),
         ("CreditNote", note.xml().unwrap()),
         ("DebitNote", debit.xml().unwrap()),
     ] {
