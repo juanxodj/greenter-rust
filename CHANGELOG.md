@@ -2,6 +2,17 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.3.1] - 2026-12-11
+
+- Acepta series numéricas de cuatro dígitos para comprobantes emitidos en
+  contingencia.
+- El `TaxSubtotal` de ICBPER (`7152`) incluye `BaseUnitMeasure` y
+  `PerUnitAmount`, corrigiendo los rechazos `3237` y `2892`.
+- Las cuotas emiten también el `PaymentTerms` con `PaymentMeansID=Credito`,
+  corrigiendo el rechazo `3252`.
+- Validados en BETA exportación, contingencia, ICBPER, detracción y crédito,
+  todos con CDR `0`.
+
 ## [0.3.0] - 2026-12-11
 
 - `Greenter::signed_document()` devuelve `SignedDocument` con el XML firmado y

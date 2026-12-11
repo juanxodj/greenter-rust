@@ -425,18 +425,33 @@ fn item_allowance_charges(item: &Item, currency: &str) -> String {
         )
         .collect()
 }
-fn payment_terms(installments: &[PaymentInstallment], currency: &str) -> String {
-    installments.iter().enumerate().map(|(index, installment)| format!(
-        "<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Cuota{:03}</cbc:PaymentMeansID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount>{}</cac:PaymentTerms>",
-        index + 1,
-        e(installment
-            .currency
-            .as_ref()
-            .map(|value| value.code())
-            .unwrap_or(currency)),
-        money(installment.amount),
-        installment.due_date.map(|date| format!("<cbc:PaymentDueDate>{date}</cbc:PaymentDueDate>")).unwrap_or_default()
-    )).collect()
+fn payment_terms(installments: &[PaymentInstallment], currency: &str, total: Decimal) -> String {
+    if installments.is_empty() {
+        return String::new();
+    }
+    let mut output = format!(
+        "<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Credito</cbc:PaymentMeansID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms>",
+        e(currency),
+        money(total)
+    );
+    output.push_str(
+        &installments
+            .iter()
+            .enumerate()
+            .map(|(index, installment)| format!(
+                "<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Cuota{:03}</cbc:PaymentMeansID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount>{}</cac:PaymentTerms>",
+                index + 1,
+                e(installment
+                    .currency
+                    .as_ref()
+                    .map(|value| value.code())
+                    .unwrap_or(currency)),
+                money(installment.amount),
+                installment.due_date.map(|date| format!("<cbc:PaymentDueDate>{date}</cbc:PaymentDueDate>")).unwrap_or_default()
+            ))
+            .collect::<String>(),
+    );
+    output
 }
 fn prepaid_references(values: &[PrepaidPayment], issuer_ruc: &str) -> String {
     values.iter().enumerate().map(|(index, value)| format!(
@@ -615,7 +630,18 @@ fn line_xml(
         format!(
             "{}{}{}",
             i.isc_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>2000</cbc:ID><cbc:Name>ISC</cbc:Name><cbc:TaxTypeCode>EXC</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default(),
-            i.icbper_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>7152</cbc:ID><cbc:Name>ICBPER</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default(),
+            i.icbper_amount.map(|amount| {
+                let unit_amount = if i.quantity.is_zero() { Decimal::ZERO } else { amount / i.quantity };
+                format!(
+                    "<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cbc:BaseUnitMeasure unitCode=\"{}\">{}</cbc:BaseUnitMeasure><cac:TaxCategory><cbc:PerUnitAmount currencyID=\"{}\">{}</cbc:PerUnitAmount><cac:TaxScheme><cbc:ID>7152</cbc:ID><cbc:Name>ICBPER</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>",
+                    e(currency),
+                    money(amount),
+                    e(&i.unit_code),
+                    i.quantity.trunc(),
+                    e(currency),
+                    money(unit_amount)
+                )
+            }).unwrap_or_default(),
             i.other_tax_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>9999</cbc:ID><cbc:Name>OTROS</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default()
         )
     };
@@ -828,7 +854,7 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
             money(amounts.payable)
         )
     } else {
-        payment_terms(installments, currency)
+        payment_terms(installments, currency, amounts.payable)
     };
     let payment_details =
         payment_extras(payment_means, detraccion, perception, retention, currency);

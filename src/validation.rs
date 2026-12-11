@@ -95,6 +95,10 @@ fn split_document_id(id: &str) -> Result<(&str, u64)> {
 
 fn validate_invoice_id(id: &str, document_type: &DocumentType) -> Result<()> {
     let (series, _) = split_document_id(id)?;
+    if series.bytes().all(|byte| byte.is_ascii_digit()) {
+        // Contingency documents use a four-digit numeric series.
+        return Ok(());
+    }
     if !series.as_bytes()[0].is_ascii_alphabetic() {
         return Err(GreenterError::Validation(
             "invoice series must start with a letter".into(),
@@ -507,6 +511,20 @@ mod tests {
         };
         assert!(invoice(dec!(1.1234567890)).is_ok());
         assert!(invoice(dec!(1.12345678901)).is_err());
+    }
+
+    #[test]
+    fn accepts_numeric_contingency_series() {
+        let date = jiff::civil::date(2026, 12, 11);
+        for id in ["0001-1", "0002-10"] {
+            let invoice = Invoice::builder(id, date, company(), client(DocumentIdType::TaxId))
+                .add_item(item(dec!(100)))
+                .build();
+            assert!(
+                invoice.is_ok(),
+                "contingency series {id} should be accepted"
+            );
+        }
     }
 
     #[test]

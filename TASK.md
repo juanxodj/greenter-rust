@@ -398,8 +398,10 @@ y una prueba en BETA.
   observaciones (equivalente a `greenter/sunat-catalog`).
 - [ ] Incorporar más reglas oficiales de validación de SUNAT
   (`reglas-validacion-sunat`) en `validation.rs`.
-- [ ] Replicar en BETA los ejemplos de Greenter que aún no se han probado:
-  exportación, contingencia, ICBPER, detracción, forma de pago a crédito.
+- [x] Replicar en BETA los ejemplos de Greenter que aún no se han probado:
+  exportación, contingencia, ICBPER, detracción y forma de pago a crédito.
+  Validado con `examples/beta_r3.rs`: `F001-47032260`, `0001-47032261`,
+  `F001-47032262`, `F001-47032263` y `F001-47032264`, todos con CDR `0`.
 - [ ] Evaluar una API de consulta de validez de comprobantes (REST SUNAT con
   OAuth) para validar comprobantes de proveedores.
 
