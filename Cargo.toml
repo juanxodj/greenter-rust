@@ -5,7 +5,6 @@ edition = "2021"
 description = "Electronic invoicing for SUNAT Peru"
 license = "MIT"
 repository = "https://github.com/juanxodj/greenter-rust"
-homepage = "https://github.com/juanxodj/greenter-rust"
 readme = "README.md"
 keywords = ["sunat", "peru", "electronic-invoicing", "ubl", "xml"]
 categories = ["api-bindings", "finance"]
