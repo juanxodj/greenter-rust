@@ -304,6 +304,18 @@ Los ejemplos usan el certificado configurado mediante `GREENTER_PFX` y la
 contraseña SOL mediante `GREENTER_SOL_PASSWORD`. El resumen y la baja devuelven
 un ticket; `get_status()` consulta el resultado de SUNAT.
 
+### Gratuitas del resumen diario
+
+La instrucción `05` (gratuitas combinadas) es válida hasta el 31/12/2026.
+Desde el 01/01/2027 deben usarse `06`–`09`, cuando el catálogo 11 de SUNAT las
+habilite. Con las credenciales BETA en el entorno:
+
+```bash
+scripts/beta-r2.sh
+```
+
+El script recorre `free05`–`free09` y muestra el ticket y su estado final.
+
 ## API blocking
 
 Activa la feature `blocking`:

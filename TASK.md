@@ -285,7 +285,8 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
   `06`–`09` porque su catálogo 11 aún no los contiene (tickets
   `1797026372541`, `1797026368495`, `1797026375245` y `1797026377783`).
   No marcar completo hasta obtener un CDR `0` para gratuitas con el
-  catálogo definitivo.
+  catálogo definitivo. Reproducir con `scripts/beta-r2.sh` a partir del
+  01/01/2027.
 
 ### R3 — Menores
 
