@@ -10,7 +10,7 @@ pub mod sign;
 pub mod ubl;
 pub mod validation;
 
-pub use catalog::sunat_error_description;
+pub use catalog::{sunat_error_description, DocumentType, OperationType, TaxAffectation};
 pub use client::{BillResult, Greenter, GreenterBuilder, StatusResult, TicketResult};
 pub use endpoint::SunatEnvironment;
 pub use error::{GreenterError, Result};
