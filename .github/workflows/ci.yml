@@ -12,6 +12,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+      - name: Prepare normative UBL 2.1 XSD schemas
+        run: |
+          curl --fail --location --silent --show-error --retry 3 \
+            https://docs.oasis-open.org/ubl/os-UBL-2.1/UBL-2.1.zip -o "$RUNNER_TEMP/UBL-2.1.zip"
+          echo '60b80d76394a8a2add90723ecb8e0e2e9d826775de9749df37a72d60703f86ed  '"$RUNNER_TEMP/UBL-2.1.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/ubl21"
+          unzip -q "$RUNNER_TEMP/UBL-2.1.zip" 'xsd/*' -d "$RUNNER_TEMP/ubl21"
+          echo "GREENTER_UBL_XSD_DIR=$RUNNER_TEMP/ubl21/xsd" >> "$GITHUB_ENV"
       - run: cargo fmt --all -- --check
       - run: cargo check --all-targets --all-features
       - run: cargo test --all-features

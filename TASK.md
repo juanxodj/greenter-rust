@@ -245,7 +245,10 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
   El gratuito necesitó una base y un tributo **referenciales** en su
   `TaxSubtotal` global sin incluirlos en el impuesto ni total cobrable.
 - [ ] Validar con el paquete XSD específico de SUNAT (respondió HTTP 403);
-  las pruebas locales usan el XSD normativo UBL 2.1 de OASIS.
+  las pruebas locales y CI usan el XSD normativo UBL 2.1 de OASIS.
+  Una copia comunitaria (`seniorpe/sunat-ubl21`) contenía 78 XSD idénticos
+  byte por byte a OASIS, por lo que no constituye verificación independiente
+  del ZIP oficial publicado por SUNAT.
 
 ### R2 — Medios
 

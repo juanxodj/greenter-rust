@@ -673,9 +673,25 @@ fn validates_advanced_documents_against_external_ubl_schemas() {
         .add_item(free)
         .build()
         .unwrap();
+    let exonerated_invoice = Invoice::builder("F001-22", date, parties().0, parties().1)
+        .add_item(Item {
+            tax_affectation: TaxAffectation::Exonerated,
+            ..item()
+        })
+        .build()
+        .unwrap();
+    let unaffected_invoice = Invoice::builder("F001-23", date, parties().0, parties().1)
+        .add_item(Item {
+            tax_affectation: TaxAffectation::Unaffected,
+            ..item()
+        })
+        .build()
+        .unwrap();
     for (name, xml) in [
         ("Invoice", invoice.xml().unwrap()),
         ("Invoice", free_invoice.xml().unwrap()),
+        ("Invoice", exonerated_invoice.xml().unwrap()),
+        ("Invoice", unaffected_invoice.xml().unwrap()),
         ("CreditNote", note.xml().unwrap()),
         ("DebitNote", debit.xml().unwrap()),
     ] {

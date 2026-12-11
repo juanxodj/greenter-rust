@@ -27,6 +27,8 @@ Para ejecutar las pruebas opcionales de estructura UBL con esquemas externos
 (sin incluirlos en el repositorio), descarga el paquete UBL 2.1 y configura
 `GREENTER_UBL_XSD_DIR` al directorio `xsd` que contiene `maindoc/` y `common/`.
 Ejecuta `cargo test --all-features`; sin esa variable, el test externo se omite.
+CI descarga y verifica el SHA-256 del paquete normativo OASIS para ejecutar
+este test; no reemplaza la validación pendiente contra el ZIP oficial de SUNAT.
 Los casos de exonerados, gratuitos y notas sobre boletas se contrastan con
 los [ejemplos de Greenter PHP](https://github.com/thegreenter/demo/tree/master/examples).
 Para probarlos manualmente contra SUNAT BETA se incluye
