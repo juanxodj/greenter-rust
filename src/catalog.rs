@@ -74,9 +74,67 @@ impl TaxAffectation {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Currency {
+    Pen,
+    Usd,
+    Eur,
+}
+
+impl Currency {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Pen => "PEN",
+            Self::Usd => "USD",
+            Self::Eur => "EUR",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaymentMethod {
+    Cash,
+    BankTransfer,
+    CreditCard,
+    DebitCard,
+}
+
+impl PaymentMethod {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Cash => "001",
+            Self::BankTransfer => "003",
+            Self::CreditCard => "005",
+            Self::DebitCard => "006",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreditNoteReason {
+    Annulling,
+    PriceAdjustment,
+    Discount,
+    ReturnOfGoods,
+}
+
+impl CreditNoteReason {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Annulling => "01",
+            Self::PriceAdjustment => "04",
+            Self::Discount => "05",
+            Self::ReturnOfGoods => "07",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{sunat_error_description, DocumentType, OperationType, TaxAffectation};
+    use super::{
+        sunat_error_description, CreditNoteReason, Currency, DocumentType, OperationType,
+        PaymentMethod, TaxAffectation,
+    };
 
     #[test]
     fn accepts_fault_prefixed_codes() {
@@ -91,5 +149,8 @@ mod tests {
         assert_eq!(DocumentType::Receipt.code(), "03");
         assert_eq!(OperationType::Export.code(), "0200");
         assert_eq!(TaxAffectation::Taxed.code(), "10");
+        assert_eq!(Currency::Usd.code(), "USD");
+        assert_eq!(PaymentMethod::BankTransfer.code(), "003");
+        assert_eq!(CreditNoteReason::ReturnOfGoods.code(), "07");
     }
 }
