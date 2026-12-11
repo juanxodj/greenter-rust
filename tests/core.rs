@@ -3,7 +3,8 @@ use greenter::cdr::parse_cdr;
 use greenter::{
     Agent, AllowanceCharge, Client, Company, CreditNoteReason, DebitNoteReason, DespatchReference,
     Detraccion, Document, DocumentReference, Invoice, Item, Note, NoteKind, PaymentInstallment,
-    PaymentMeans, Perception, PrepaidPayment, Retention, TaxAffectation,
+    PaymentMeans, Perception, PrepaidPayment, Retention, Summary, SummaryDetail, TaxAffectation,
+    Voided, VoidedDetail,
 };
 use rust_decimal_macros::dec;
 
@@ -465,4 +466,52 @@ fn emits_tax_affectation_per_line_and_global_subtotals() {
     assert!(xml.contains("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode>"));
     assert!(xml.contains("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">0.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>E</cbc:ID><cbc:TaxExemptionReasonCode>20</cbc:TaxExemptionReasonCode>"));
     assert!(xml.contains("<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount>"));
+}
+
+#[test]
+fn generates_summary_and_voided_documents() {
+    let company = parties().0;
+    let summary = Summary {
+        xml_id: "20261211-1".into(),
+        generation_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        summary_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        currency: "PEN".into(),
+        company: company.clone(),
+        details: vec![SummaryDetail {
+            document_type: "03".into(),
+            id: "B001-1".into(),
+            customer_document_type: Some("1".into()),
+            customer_document_number: Some("99999999".into()),
+            customer_name: Some("CLIENTE".into()),
+            status: "1".into(),
+            total: dec!(118),
+            taxable: dec!(100),
+            igv: dec!(18),
+            igv_percent: dec!(18),
+        }],
+    };
+    let summary_xml = summary.xml().unwrap();
+    assert!(summary_xml.starts_with("<?xml version=\"1.0\""));
+    assert!(summary_xml.contains("<SummaryDocuments "));
+    assert!(summary_xml.contains("<sac:SummaryDocumentsLine>"));
+    assert!(summary_xml.contains("<cbc:DocumentTypeCode>03</cbc:DocumentTypeCode>"));
+    assert_eq!(summary.filename(), "10703410001-RC-20261211-1");
+
+    let voided = Voided {
+        xml_id: "20261211-1".into(),
+        generation_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        communication_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        company,
+        details: vec![VoidedDetail {
+            document_type: "01".into(),
+            serie: "F001".into(),
+            correlativo: 1,
+            reason: "Error de prueba".into(),
+        }],
+    };
+    let voided_xml = voided.xml().unwrap();
+    assert!(voided_xml.contains("<VoidedDocuments "));
+    assert!(voided_xml.contains("<sac:VoidedDocumentsLine>"));
+    assert!(voided_xml.contains("<sac:DocumentSerialID>F001</sac:DocumentSerialID>"));
+    assert_eq!(voided.filename(), "10703410001-RA-20261211-1");
 }

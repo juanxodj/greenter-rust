@@ -189,11 +189,11 @@ con una prueba en BETA.
 
 ### P4 — Tests
 
-- [ ] Snapshots del XML generado para factura, boleta, NC, ND, resumen y baja.
-- [ ] Tests de totales con descuentos, cargos, anticipos, ISC, ICBPER y
+- [x] Snapshots del XML generado para factura, boleta, NC, ND, resumen y baja.
+- [x] Tests de totales con descuentos, cargos, anticipos, ISC, ICBPER y
   afectaciones mixtas.
-- [ ] Tests de `Summary` y `Voided`.
-- [ ] Tests de parseo de faults SOAP y de las respuestas de `getStatus` (98, 99, 0).
+- [x] Tests de `Summary` y `Voided`.
+- [x] Tests de parseo de faults SOAP y de las respuestas de `getStatus` (98, 99, 0).
 
 ### P5 — Housekeeping
 

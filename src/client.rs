@@ -410,7 +410,10 @@ fn soap_envelope(
 
 #[cfg(test)]
 mod tests {
-    use super::{interpret_bill_response, parse_soap_response};
+    use super::{
+        interpret_bill_response, interpret_status_response, interpret_ticket_response,
+        parse_soap_response,
+    };
     use reqwest::StatusCode;
 
     #[test]
@@ -436,6 +439,57 @@ mod tests {
         assert_eq!(
             result.error.as_ref().map(|error| error.message.as_str()),
             Some("Documento rechazado")
+        );
+    }
+
+    #[test]
+    fn parses_ticket_response() {
+        let body = r#"
+            <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+              <soap:Body><sendSummaryResponse><ticket>TICKET-123</ticket></sendSummaryResponse></soap:Body>
+            </soap:Envelope>
+        "#;
+        let result =
+            interpret_ticket_response(StatusCode::OK, body, parse_soap_response(body).unwrap())
+                .unwrap();
+        assert!(result.success);
+        assert_eq!(result.ticket.as_deref(), Some("TICKET-123"));
+        assert!(result.error.is_none());
+    }
+
+    #[test]
+    fn parses_status_codes_zero_98_and_99() {
+        for (code, success) in [("0", true), ("98", false), ("99", false)] {
+            let body = format!(
+                "<soap:Envelope><soap:Body><getStatusResponse><statusCode>{code}</statusCode><statusMessage>Estado</statusMessage></getStatusResponse></soap:Body></soap:Envelope>"
+            );
+            let result = interpret_status_response(
+                StatusCode::OK,
+                &body,
+                parse_soap_response(&body).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(result.success, success);
+            assert_eq!(result.code.as_deref(), Some(code));
+            assert_eq!(result.message.as_deref(), Some("Estado"));
+        }
+    }
+
+    #[test]
+    fn parses_namespaced_soap_fault() {
+        let body = r#"
+            <env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/">
+              <env:Body><env:Fault><env:faultcode>env:Server</env:faultcode>
+                <env:faultstring>Servicio no disponible</env:faultstring>
+              </env:Fault></env:Body>
+            </env:Envelope>
+        "#;
+        let parsed = parse_soap_response(body).unwrap();
+        let result = interpret_ticket_response(StatusCode::OK, body, parsed).unwrap();
+        assert!(!result.success);
+        assert_eq!(
+            result.error.as_ref().map(|error| error.code.as_str()),
+            Some("env:Server")
         );
     }
 }
