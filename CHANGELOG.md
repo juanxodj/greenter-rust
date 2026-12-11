@@ -2,8 +2,15 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
-## [Unreleased]
+## [0.2.3] - 2026-12-11
 
+- Los `TaxSubtotal` globales omiten `TaxExemptionReasonCode`; el código de
+  afectación queda solo en el nivel de línea. Validado en BETA con
+  `F001-47030716` (gratuitos `15`/`37`) y `F001-47030715` (mixto), CDR `0`.
+- `build()` y `xml()` rechazan cantidades menores o iguales a 0 y precios
+  unitarios negativos.
+- La publicación reutiliza la preparación de XSD del CI (UBL 2.1 y SUNAT 2.0)
+  y ejecuta los tests de esquema antes de `cargo publish`.
 - CI valida también el resumen diario contra el XSD SUNAT 2.0. Los esquemas se
   descargan del release interno `schemas-2022` con checksum fijo, sin
   incluirlos en el repositorio ni en la crate.

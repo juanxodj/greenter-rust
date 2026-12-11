@@ -147,11 +147,21 @@ fn line_total(item: &crate::model::Item) -> Decimal {
     line.subtotal + line.igv + line.other_taxes
 }
 
-fn validate_item_quantities(items: &[Item]) -> Result<()> {
+fn validate_items(items: &[Item]) -> Result<()> {
     for item in items {
+        if item.quantity <= Decimal::ZERO {
+            return Err(GreenterError::Validation(
+                "item quantity must be greater than zero".into(),
+            ));
+        }
         if item.quantity.scale() > 10 {
             return Err(GreenterError::Validation(
                 "item quantity supports at most 10 decimal places".into(),
+            ));
+        }
+        if item.unit_price < Decimal::ZERO {
+            return Err(GreenterError::Validation(
+                "item unit price cannot be negative".into(),
             ));
         }
     }
@@ -160,7 +170,7 @@ fn validate_item_quantities(items: &[Item]) -> Result<()> {
 
 /// Validates business rules that apply before an invoice is serialized.
 pub fn validate_invoice(invoice: &Invoice) -> Result<()> {
-    validate_item_quantities(&invoice.items)?;
+    validate_items(&invoice.items)?;
     validate_ruc(&invoice.company.ruc)?;
     validate_invoice_id(&invoice.id, &invoice.document_type)?;
     if !matches!(invoice.client.document_type, DocumentIdType::Other) {
@@ -203,7 +213,7 @@ pub fn validate_invoice(invoice: &Invoice) -> Result<()> {
 
 /// Validates business rules for a credit or debit note.
 pub fn validate_note(note: &Note) -> Result<()> {
-    validate_item_quantities(&note.items)?;
+    validate_items(&note.items)?;
     validate_ruc(&note.company.ruc)?;
     validate_client(&note.client.document_type, &note.client.document_number)?;
 
@@ -497,6 +507,44 @@ mod tests {
         };
         assert!(invoice(dec!(1.1234567890)).is_ok());
         assert!(invoice(dec!(1.12345678901)).is_err());
+    }
+
+    #[test]
+    fn rejects_non_positive_quantities_and_negative_prices() {
+        let date = jiff::civil::date(2026, 12, 11);
+        let line = |quantity, unit_price| {
+            let mut line = item(dec!(1));
+            line.quantity = quantity;
+            line.unit_price = unit_price;
+            line
+        };
+        let invoice = |quantity, unit_price| {
+            Invoice::builder("F001-7", date, company(), client(DocumentIdType::TaxId))
+                .add_item(line(quantity, unit_price))
+                .build()
+        };
+        assert!(invoice(dec!(1), dec!(0)).is_ok());
+        assert!(invoice(dec!(0), dec!(1)).is_err());
+        assert!(invoice(dec!(-1), dec!(1)).is_err());
+        assert!(invoice(dec!(1), dec!(-1)).is_err());
+
+        let note = |quantity, unit_price| {
+            Note::builder(
+                "FC01-7",
+                date,
+                company(),
+                client(DocumentIdType::TaxId),
+                NoteKind::Credit,
+                "F001-7",
+            )
+            .reason("Corrección")
+            .add_item(line(quantity, unit_price))
+            .build()
+        };
+        assert!(note(dec!(1), dec!(0)).is_ok());
+        assert!(note(dec!(0), dec!(1)).is_err());
+        assert!(note(dec!(-1), dec!(1)).is_err());
+        assert!(note(dec!(1), dec!(-1)).is_err());
     }
 
     #[cfg(feature = "xsd")]

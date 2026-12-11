@@ -13,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/prepare-xsd
       - name: Verify tag matches Cargo.toml
         shell: bash
         run: |

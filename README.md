@@ -361,7 +361,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.2.2", features = ["xsd"] }
+greenter = { version = "0.2.3", features = ["xsd"] }
 ```
 
 ```rust
@@ -432,8 +432,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.2.2
-git push origin v0.2.2
+git tag v0.2.3
+git push origin v0.2.3
 ```
 
 El repositorio debe tener configurado el secreto

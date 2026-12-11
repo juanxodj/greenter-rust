@@ -1,0 +1,25 @@
+name: Prepare XSD schemas
+description: Downloads the UBL 2.1 and SUNAT 2.0 schemas used by the XSD tests.
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare normative UBL 2.1 XSD schemas
+      shell: bash
+      run: |
+        curl --fail --location --silent --show-error --retry 3 \
+          https://docs.oasis-open.org/ubl/os-UBL-2.1/UBL-2.1.zip -o "$RUNNER_TEMP/UBL-2.1.zip"
+        echo '60b80d76394a8a2add90723ecb8e0e2e9d826775de9749df37a72d60703f86ed  '"$RUNNER_TEMP/UBL-2.1.zip" | sha256sum --check
+        mkdir -p "$RUNNER_TEMP/ubl21"
+        unzip -q "$RUNNER_TEMP/UBL-2.1.zip" 'xsd/*' -d "$RUNNER_TEMP/ubl21"
+        echo "GREENTER_UBL_XSD_DIR=$RUNNER_TEMP/ubl21/xsd" >> "$GITHUB_ENV"
+    - name: Prepare SUNAT 2.0 XSD schemas
+      shell: bash
+      run: |
+        curl --fail --location --silent --show-error --retry 3 \
+          https://github.com/juanxodj/greenter-rust/releases/download/schemas-2022/sunat-xsd-2022.zip \
+          -o "$RUNNER_TEMP/sunat-xsd-2022.zip"
+        echo '5cac9d9353521340fbc15d23f465a4946b004535b9ff411541c87da01694dbd5  '"$RUNNER_TEMP/sunat-xsd-2022.zip" | sha256sum --check
+        mkdir -p "$RUNNER_TEMP/sunat20"
+        unzip -q "$RUNNER_TEMP/sunat-xsd-2022.zip" 'Archivos XSD/2.0/*' -d "$RUNNER_TEMP/sunat20"
+        echo "GREENTER_SUNAT_20_XSD_DIR=$RUNNER_TEMP/sunat20/Archivos XSD/2.0" >> "$GITHUB_ENV"

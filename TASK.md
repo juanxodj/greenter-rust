@@ -329,3 +329,18 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
   más de 10 decimales.
 - [x] **Scripts BETA en el paquete**: `examples/beta_r1.rs` y
   `examples/beta_r2.rs` se excluyen de `cargo package`.
+
+## Backlog de revisión (cuarta revisión 2026-12-11, v0.2.2)
+
+Observaciones menores; ninguna afecta a la aceptación actual en SUNAT BETA.
+
+- [x] **`TaxExemptionReasonCode` en el subtotal global**: los
+  `TaxSubtotal` globales omiten `TaxExemptionReasonCode`; el código queda solo
+  en el nivel de línea. Snapshots y tests actualizados. Validado en BETA con
+  `F001-47030716` (gratuitos `15`/`37`) y `F001-47030715` (mixto), CDR `0`.
+- [x] **Cantidad y precio válidos**: `build()` y `xml()` rechazan cantidades
+  menores o iguales a 0 y precios unitarios negativos. Tests cubren facturas
+  y notas.
+- [x] **XSD al publicar**: `publish.yml` reutiliza la composite action
+  `.github/actions/prepare-xsd`, que descarga UBL 2.1 y SUNAT 2.0 con checksum
+  antes de ejecutar los tests.
