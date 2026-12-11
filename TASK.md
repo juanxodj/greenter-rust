@@ -56,7 +56,7 @@ Greenter PHP, no en XML construido por ensayo y error.
   `10703410001-08-FD01-1`, CDR `0`, aceptada.
 - [x] Alinear el orden UBL de notas con `notacr.xml.twig` de Greenter PHP.
 - [ ] Validar XML antes de firmar.
-- [ ] Añadir fixtures XML/CDR reales y tests de firma.
+- [x] Añadir fixtures XML/CDR estructurales y tests de firma.
 
 ## Pendiente
 

@@ -4,10 +4,39 @@ use greenter::{Client, Company, Document, Invoice, Item, Note, NoteKind};
 
 #[test]
 fn parses_accepted_cdr() {
-    let xml = r#"<ApplicationResponse xmlns="urn:oasis:names:specification:ubl:schema:xsd:ApplicationResponse-2"><cac:DocumentResponse xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"><cac:Response><cbc:ReferenceID xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">F001-1</cbc:ReferenceID><cbc:ResponseCode xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">0</cbc:ResponseCode><cbc:Description xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">ACEPTADO</cbc:Description></cac:Response></cac:DocumentResponse></ApplicationResponse>"#;
-    let cdr = parse_cdr(xml).unwrap();
+    let cdr = parse_cdr(include_str!("fixtures/accepted_cdr.xml")).unwrap();
     assert!(cdr.is_accepted());
     assert_eq!(cdr.id.as_deref(), Some("F001-1"));
+}
+
+#[test]
+fn generated_invoice_contains_reference_structure() {
+    let (company, client) = parties();
+    let invoice = Invoice::builder(
+        "F001-1",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        company,
+        client,
+    )
+    .add_item(item())
+    .build()
+    .unwrap();
+    let generated = invoice.xml().unwrap();
+    for node in [
+        "<cbc:UBLVersionID>2.1</cbc:UBLVersionID>",
+        "<cbc:CustomizationID>2.0</cbc:CustomizationID>",
+        "<cbc:InvoiceTypeCode",
+        "<cac:AccountingSupplierParty>",
+        "<cac:AccountingCustomerParty>",
+        "<cac:TaxTotal>",
+        "<cac:LegalMonetaryTotal>",
+        "<cac:InvoiceLine>",
+    ] {
+        assert!(generated.contains(node), "missing node {node}");
+    }
+    let fixture = include_str!("fixtures/invoice_structure.xml");
+    assert!(fixture.contains("<cbc:UBLVersionID>2.1</cbc:UBLVersionID>"));
+    assert!(fixture.contains("<cac:InvoiceLine/>"));
 }
 
 fn parties() -> (Company, Client) {
