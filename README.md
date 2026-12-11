@@ -186,8 +186,8 @@ greenter = {
 }
 ```
 
-La API síncrona está disponible mediante `send_blocking()`. Para resúmenes y
-bajas, usa la API async `send_summary()` hasta que se añada su variante blocking.
+La API síncrona está disponible mediante `send_blocking()`,
+`send_summary_blocking()` y `get_status_blocking()`.
 
 ## Validación XML opcional
 

@@ -26,6 +26,7 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Empaquetar XML en ZIP y codificarlo en Base64.
 - [x] Descomprimir y parsear CDR.
 - [x] Añadir API async y API blocking.
+- [x] Completar API blocking para resúmenes, bajas y consulta de tickets.
 - [x] Parsear SOAP por nombres locales XML, independiente de prefijos.
 - [x] Añadir `send_summary()` y resultado de ticket.
 - [x] Añadir modelos iniciales `Summary` y `Voided` basados en templates PHP.

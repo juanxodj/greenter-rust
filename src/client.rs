@@ -219,6 +219,72 @@ impl Greenter {
             error: None,
         })
     }
+
+    #[cfg(feature = "blocking")]
+    pub fn send_summary_blocking<D: Document>(&self, document: &D) -> Result<TicketResult> {
+        let xml = self.signed_xml(document)?;
+        let filename = document.filename();
+        let content = STANDARD.encode(zip_xml(&format!("{filename}.xml"), xml.as_bytes())?);
+        let response = self
+            .blocking_http
+            .post(self.environment.bill_service())
+            .header(CONTENT_TYPE, "text/xml; charset=utf-8")
+            .body(soap_envelope(
+                "sendSummary",
+                &self.username,
+                &self.password,
+                &format!("{filename}.zip"),
+                &content,
+            ))
+            .send()?;
+        let status = response.status();
+        let body = response.text()?;
+        let parsed = parse_soap_response(&body)?;
+        if !status.is_success() {
+            let (code, message) = parsed
+                .fault
+                .unwrap_or_else(|| (status.to_string(), body.clone()));
+            return Err(GreenterError::SoapFault { code, message });
+        }
+        Ok(TicketResult {
+            success: parsed.ticket.is_some(),
+            ticket: parsed.ticket,
+            error: parsed
+                .fault
+                .map(|(code, message)| SunatError { code, message }),
+        })
+    }
+
+    #[cfg(feature = "blocking")]
+    pub fn get_status_blocking(&self, ticket: &str) -> Result<StatusResult> {
+        let response = self
+            .blocking_http
+            .post(self.environment.bill_service())
+            .header(CONTENT_TYPE, "text/xml; charset=utf-8")
+            .header("SOAPAction", "getStatus")
+            .body(status_envelope(&self.username, &self.password, ticket))
+            .send()?;
+        let status = response.status();
+        let body = response.text()?;
+        let parsed = parse_soap_response(&body)?;
+        if !status.is_success() {
+            let (code, message) = parsed
+                .fault
+                .unwrap_or_else(|| (status.to_string(), body.clone()));
+            return Err(GreenterError::SoapFault { code, message });
+        }
+        let cdr = parsed
+            .application_response
+            .as_deref()
+            .map(cdr::read_cdr_zip)
+            .transpose()?;
+        Ok(StatusResult {
+            success: parsed.status_code.as_deref() == Some("0"),
+            code: parsed.status_code,
+            message: parsed.status_message,
+            cdr,
+        })
+    }
 }
 
 impl GreenterBuilder {
