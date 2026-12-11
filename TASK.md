@@ -155,8 +155,11 @@ con una prueba en BETA.
 - [ ] Unificar el código duplicado de `send`, `send_summary` y `get_status` (async y
   blocking) en helpers compartidos (`build_request` / `interpret_response`).
 - [x] Reemplazar `header()` (27 argumentos) por un struct de contexto.
-- [ ] Reemplazar los `format!` gigantes y `.replace("</Invoice>", …)` por un
-  writer XML estructurado (`quick_xml::Writer`).
+- [x] Eliminar `.replace("</Invoice>", …)` y generar el cierre según la raíz UBL.
+- [x] Estructurar con `quick_xml::Writer` el ensamblado de la raíz y del
+  encabezado UBL.
+- [ ] Reemplazar los `format!` gigantes restantes de líneas y fragmentos por
+  un writer XML estructurado (`quick_xml::Writer`).
 - [x] Insertar la firma en `ext:ExtensionContent` sin búsquedas de texto
   (`src/sign.rs`).
 - [x] Eliminar el `DeflateEncoder` muerto de `zip_xml` (`src/client.rs`).
@@ -167,7 +170,7 @@ con una prueba en BETA.
   `OperationType`, `PaymentMethod`) en los modelos en lugar de `String`.
 - [x] Resolver los avisos de clippy (`format!` dentro de `format!`,
   `too_many_arguments`).
-- [ ] Añadir `cargo clippy -D warnings` al CI.
+- [x] Añadir `cargo clippy -D warnings` al CI.
 
 ### P3 — Validación de negocio
 

@@ -323,6 +323,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     assert!(note_xml.contains("<cac:CreditNoteLine>"));
     assert!(note_xml.contains("<cbc:CreditedQuantity"));
     assert!(note_xml.contains("<cbc:ResponseCode>02</cbc:ResponseCode>"));
+    assert!(note_xml.ends_with("</CreditNote>"));
     assert_eq!(note.filename(), "10703410001-07-FC01-1");
 
     let debit = Note::builder(
@@ -342,6 +343,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     assert!(debit_xml.contains("<cac:DebitNoteLine>"));
     assert!(debit_xml.contains("<cbc:DebitedQuantity"));
     assert!(debit_xml.contains("<cbc:ResponseCode>02</cbc:ResponseCode>"));
+    assert!(debit_xml.ends_with("</DebitNote>"));
     assert_eq!(debit.filename(), "10703410001-08-FD01-1");
 }
 

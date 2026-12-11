@@ -7,7 +7,11 @@ use crate::{
     },
     TaxAffectation,
 };
-use quick_xml::escape::escape;
+use quick_xml::{
+    escape::escape,
+    events::{BytesDecl, BytesEnd, BytesStart, Event},
+    Reader, Writer,
+};
 use rust_decimal::Decimal;
 
 pub trait Document {
@@ -18,6 +22,17 @@ pub trait Document {
 
 fn e(value: &str) -> String {
     escape(value).into_owned()
+}
+
+fn write_fragment(writer: &mut Writer<Vec<u8>>, fragment: &str) -> Result<()> {
+    let mut reader = Reader::from_str(fragment);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Eof) => return Ok(()),
+            Ok(event) => writer.write_event(event.into_owned())?,
+            Err(error) => return Err(crate::error::GreenterError::Xml(error.to_string())),
+        }
+    }
 }
 const MONEY_SCALE: u32 = 2;
 
@@ -412,7 +427,7 @@ struct HeaderContext<'a> {
     extra: &'a str,
 }
 
-fn header(context: HeaderContext<'_>) -> String {
+fn header(context: HeaderContext<'_>) -> Result<String> {
     let HeaderContext {
         id,
         date,
@@ -546,34 +561,90 @@ fn header(context: HeaderContext<'_>) -> String {
         prepaid_payments(prepaid, currency)
     );
     let rendered_lines = lines(items, line_tag, quantity_tag, currency);
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<{root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:{root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
-  <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount>{}{}</cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount>{}{}{}{payable_xml}</cac:{monetary_tag}>{rendered_lines}</Invoice>"#,
-         e(id),
-         date,
-         type_code,
-         optional,
-          e(currency),
-          document_extras,
-        extra,
-        party(company),
-        client_party(client),
-         payment_and_delivery,
-         allowance_charges(charges, discounts, currency),
-         e(currency),
-          money(tax + other_taxes),
+    let mut writer = Writer::new(Vec::new());
+    writer.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)))?;
+
+    let root_namespace = format!("urn:oasis:names:specification:ubl:schema:xsd:{root}-2");
+    let mut root_start = BytesStart::new(root);
+    root_start.push_attribute(("xmlns", root_namespace.as_str()));
+    root_start.push_attribute((
+        "xmlns:cac",
+        "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
+    ));
+    root_start.push_attribute((
+        "xmlns:cbc",
+        "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+    ));
+    root_start.push_attribute((
+        "xmlns:ext",
+        "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2",
+    ));
+    root_start.push_attribute(("xmlns:ds", "http://www.w3.org/2000/09/xmldsig#"));
+    writer.write_event(Event::Start(root_start))?;
+
+    write_fragment(
+        &mut writer,
+        "<ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions>",
+    )?;
+    write_fragment(
+        &mut writer,
+        &format!(
+            "<cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>",
+            e(id),
+            date
+        ),
+    )?;
+    write_fragment(&mut writer, &type_code)?;
+    write_fragment(&mut writer, &optional)?;
+    write_fragment(
+        &mut writer,
+        &format!(
+            "<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>",
+            e(currency)
+        ),
+    )?;
+    write_fragment(&mut writer, &document_extras)?;
+    write_fragment(&mut writer, extra)?;
+    write_fragment(
+        &mut writer,
+        &format!(
+            "<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>",
+            party(company)
+        ),
+    )?;
+    write_fragment(&mut writer, &client_party(client))?;
+    write_fragment(&mut writer, &payment_and_delivery)?;
+    write_fragment(
+        &mut writer,
+        &allowance_charges(charges, discounts, currency),
+    )?;
+    write_fragment(
+        &mut writer,
+        &format!(
+            "<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount>{}{}</cac:TaxTotal>",
+            e(currency),
+            money(tax + other_taxes),
             global_tax,
-            global_other_taxes,
-          e(currency),
-          money(subtotal),
-          e(currency),
-         money(subtotal + tax + other_taxes),
-           allowance_total,
-           charge_total_xml,
-           prepaid_total_xml,
-    )
-    .replace("</Invoice>", &format!("</{root}>"))
+            global_other_taxes
+        ),
+    )?;
+    write_fragment(
+        &mut writer,
+        &format!(
+            "<cac:{monetary_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID=\"{}\">{}</cbc:TaxInclusiveAmount>{}{}{}{payable_xml}</cac:{monetary_tag}>",
+            e(currency),
+            money(subtotal),
+            e(currency),
+            money(subtotal + tax + other_taxes),
+            allowance_total,
+            charge_total_xml,
+            prepaid_total_xml
+        ),
+    )?;
+    write_fragment(&mut writer, &rendered_lines)?;
+    writer.write_event(Event::End(BytesEnd::new(root)))?;
+    String::from_utf8(writer.into_inner())
+        .map_err(|error| crate::error::GreenterError::Xml(error.to_string()))
 }
 
 impl Document for Invoice {
@@ -585,7 +656,7 @@ impl Document for Invoice {
     }
     fn xml(&self) -> Result<String> {
         let date = self.issue_date.format("%Y-%m-%d").to_string();
-        Ok(header(HeaderContext {
+        header(HeaderContext {
             id: &self.id,
             date: &date,
             company: &self.company,
@@ -615,7 +686,7 @@ impl Document for Invoice {
             incoterm: self.incoterm.as_deref(),
             sales_agent: self.sales_agent.as_ref(),
             extra: "",
-        }))
+        })
     }
 }
 impl Document for Note {
@@ -637,7 +708,7 @@ impl Document for Note {
         };
         let extra = format!("<cac:DiscrepancyResponse><cbc:ReferenceID>{}</cbc:ReferenceID><cbc:ResponseCode>{}</cbc:ResponseCode><cbc:Description>{}</cbc:Description></cac:DiscrepancyResponse><cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode></cac:InvoiceDocumentReference></cac:BillingReference>",
             e(&self.reference_id), self.reason_code.code(), e(&self.reason), e(&self.reference_id), e(&self.reference_type));
-        Ok(header(HeaderContext {
+        header(HeaderContext {
             id: &self.id,
             date: &date,
             company: &self.company,
@@ -665,7 +736,7 @@ impl Document for Note {
             incoterm: self.incoterm.as_deref(),
             sales_agent: self.sales_agent.as_ref(),
             extra: &extra,
-        }))
+        })
     }
 }
 
