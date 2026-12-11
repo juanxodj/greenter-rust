@@ -57,6 +57,7 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Añadir retención y subtotales de ISC, ICBPER y otros tributos por línea.
 - [x] Añadir datos extendidos del emisor, delivery, incoterm y agente de ventas.
 - [x] Ampliar catálogos tipados con monedas, medios de pago y motivos de nota de crédito.
+- [x] Añadir changelog, badges y workflow de publicación por tags.
 - [x] Preparar metadatos y empaquetado para crates.io.
 - [x] Diferenciar `Invoice`, `CreditNote` y `DebitNote` en raíz, líneas,
   cantidades y total monetario.

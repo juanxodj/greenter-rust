@@ -1,5 +1,9 @@
 # greenter-rust
 
+[![CI](https://github.com/juanxodj/greenter-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/juanxodj/greenter-rust/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/greenter.svg)](https://crates.io/crates/greenter)
+[![Documentación](https://docs.rs/greenter/badge.svg)](https://docs.rs/greenter)
+
 Crate de Rust para emisión electrónica hacia SUNAT Perú, inspirada en
 [Greenter PHP](https://github.com/thegreenter/greenter).
 

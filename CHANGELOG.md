@@ -1,0 +1,17 @@
+# Changelog
+
+Todos los cambios relevantes de `greenter` se documentan en este archivo.
+
+## [0.1.1] - 2026-12-11
+
+- Añadida retención.
+- Añadidos subtotales de ISC, ICBPER y otros tributos por línea.
+- Añadidos campos extendidos del emisor, delivery, incoterm y agente de ventas.
+- Ampliados los catálogos SUNAT tipados.
+
+## [0.1.0] - 2026-12-11
+
+- Soporte de facturas, boletas, notas, bajas y resúmenes diarios.
+- Firma XMLDSig SUNAT y certificados PEM/PFX.
+- Cliente SOAP async y blocking.
+- Consulta de tickets y procesamiento de CDR.
