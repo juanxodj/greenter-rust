@@ -240,9 +240,11 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
     referencias.
   - Revisar la posición de `AgentParty`, `Delivery` y `DeliveryTerms`.
   - Añadir un test con la feature `xsd` contra los esquemas oficiales.
-- [ ] Validar los XML modificados contra el paquete XSD de SUNAT y enviar casos
-  de exonerado, inafecto, gratuito y nota sobre boleta a BETA con credenciales
-  de prueba suministradas externamente. El paquete SUNAT respondió HTTP 403;
+- [x] Enviar exonerado, inafecto, gratuito y nota sobre boleta a BETA
+  (CDR `0` en los cuatro casos, usando el certificado demo).
+  El gratuito necesitó una base y un tributo **referenciales** en su
+  `TaxSubtotal` global sin incluirlos en el impuesto ni total cobrable.
+- [ ] Validar con el paquete XSD específico de SUNAT (respondió HTTP 403);
   las pruebas locales usan el XSD normativo UBL 2.1 de OASIS.
 
 ### R2 — Medios

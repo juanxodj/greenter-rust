@@ -29,6 +29,13 @@ Para ejecutar las pruebas opcionales de estructura UBL con esquemas externos
 Ejecuta `cargo test --all-features`; sin esa variable, el test externo se omite.
 Los casos de exonerados, gratuitos y notas sobre boletas se contrastan con
 los [ejemplos de Greenter PHP](https://github.com/thegreenter/demo/tree/master/examples).
+Para probarlos manualmente contra SUNAT BETA se incluye
+`cargo run --example beta_r1`. Requiere `GREENTER_PFX`,
+`GREENTER_PFX_PASSWORD`, `GREENTER_SOL_RUC`, `GREENTER_SOL_USER`,
+`GREENTER_SOL_PASSWORD` y `GREENTER_BETA_RECEIPT` (una boleta ya aceptada
+del mismo emisor). Con `GREENTER_BETA_CASE` se puede elegir `exonerada`,
+`inafecta`, `gratuita` o `nota`; sin ella se envían los cuatro casos.
+No utilices credenciales de producción para este ejemplo.
 
 ## Reutilizarla en otro proyecto Rust
 

@@ -150,14 +150,25 @@ fn global_tax_subtotals(items: &[Item], currency: &str) -> String {
     for item in items {
         let key = tax_category(item.tax_affectation);
         let amounts = line_amounts(item);
+        let (taxable_amount, tax_amount) = if is_free(item.tax_affectation) {
+            let reference = rounded(item.quantity * item.unit_price);
+            let tax = if is_taxed(item.tax_affectation) {
+                rounded(reference * item.tax_percent / Decimal::from(100))
+            } else {
+                Decimal::ZERO
+            };
+            (reference, tax)
+        } else {
+            (amounts.subtotal, amounts.igv)
+        };
         if let Some((_, taxable, tax)) = groups
             .iter_mut()
             .find(|(group, _, _)| group.exemption == key.exemption)
         {
-            *taxable += amounts.subtotal;
-            *tax += amounts.igv;
+            *taxable += taxable_amount;
+            *tax += tax_amount;
         } else {
-            groups.push((key, amounts.subtotal, amounts.igv));
+            groups.push((key, taxable_amount, tax_amount));
         }
     }
     groups

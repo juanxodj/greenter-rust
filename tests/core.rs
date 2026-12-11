@@ -510,6 +510,9 @@ fn free_lines_do_not_increase_payable_amount() {
         "<cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00"
     ));
     assert!(xml.contains(
+        "<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">0.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount>"
+    ));
+    assert!(xml.contains(
         "<cac:Price><cbc:PriceAmount currencyID=\"PEN\">0.00</cbc:PriceAmount></cac:Price>"
     ));
 }
