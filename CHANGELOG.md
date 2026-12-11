@@ -2,7 +2,7 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
-## [Unreleased]
+## [0.2.2] - 2026-12-11
 
 - Reexporta `Date` y el macro `dec!` para que el ejemplo principal no requiera
   dependencias adicionales.
