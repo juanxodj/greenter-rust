@@ -45,6 +45,17 @@ fn money(v: Decimal) -> String {
     format!("{:.2}", rounded(v))
 }
 
+fn valid_summary_id(id: &str) -> bool {
+    let Some((series, number)) = id.split_once('-') else {
+        return false;
+    };
+    series.len() == 4
+        && series.as_bytes()[0].eq_ignore_ascii_case(&b'B')
+        && series.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && number.len() <= 8
+        && matches!(number.parse::<u64>(), Ok(value) if value > 0)
+}
+
 #[derive(Debug, Clone, Copy)]
 struct LineAmounts {
     subtotal: Decimal,
@@ -146,7 +157,7 @@ fn line_amounts(item: &Item) -> LineAmounts {
     }
 }
 
-fn global_tax_subtotals(items: &[Item], currency: &str) -> String {
+fn global_tax_subtotals(items: &[Item], currency: &str, base_factor: Decimal) -> String {
     let mut groups: Vec<(TaxCategory, Decimal, Decimal)> = Vec::new();
     for item in items {
         let key = tax_category(item.tax_affectation);
@@ -175,6 +186,16 @@ fn global_tax_subtotals(items: &[Item], currency: &str) -> String {
     groups
         .into_iter()
         .map(|(category, taxable, tax)| {
+            let (taxable, tax) = if matches!(category.scheme_id, "1000" | "1016")
+                && base_factor != Decimal::ONE
+            {
+                (
+                    rounded(taxable * base_factor),
+                    rounded(tax * base_factor),
+                )
+            } else {
+                (taxable, tax)
+            };
             format!(
                 "<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{}</cbc:ID><cbc:TaxExemptionReasonCode>{}</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>{}</cbc:ID><cbc:Name>{}</cbc:Name><cbc:TaxTypeCode>{}</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>",
                 e(currency),
@@ -248,6 +269,59 @@ fn global_other_tax_subtotals(items: &[Item], currency: &str) -> String {
 }
 fn adjustment_total(values: &[AllowanceCharge]) -> Decimal {
     values.iter().map(|value| rounded(value.amount)).sum()
+}
+fn is_base_discount(value: &AllowanceCharge) -> bool {
+    matches!(value.reason_code.as_str(), "02" | "04")
+}
+fn is_base_charge(value: &AllowanceCharge) -> bool {
+    value.reason_code == "49"
+}
+fn base_adjustment_total(
+    charges: &[AllowanceCharge],
+    discounts: &[AllowanceCharge],
+) -> (Decimal, Decimal) {
+    let discount = discounts
+        .iter()
+        .filter(|value| is_base_discount(value))
+        .map(|value| rounded(value.amount))
+        .sum();
+    let charge = charges
+        .iter()
+        .filter(|value| is_base_charge(value))
+        .map(|value| rounded(value.amount))
+        .sum();
+    (discount, charge)
+}
+fn taxed_base(items: &[Item]) -> Decimal {
+    items
+        .iter()
+        .filter(|item| !is_free(item.tax_affectation))
+        .filter(|item| {
+            matches!(
+                tax_category(item.tax_affectation).scheme_id,
+                "1000" | "1016"
+            )
+        })
+        .map(|item| line_amounts(item).subtotal)
+        .sum()
+}
+fn base_factor(items: &[Item], discount: Decimal, charge: Decimal) -> Result<Decimal> {
+    if discount.is_zero() && charge.is_zero() {
+        return Ok(Decimal::ONE);
+    }
+    let base = taxed_base(items);
+    if base <= Decimal::ZERO {
+        return Err(crate::error::GreenterError::Validation(
+            "global base adjustments require taxed operations".into(),
+        ));
+    }
+    let adjusted = base - discount + charge;
+    if adjusted < Decimal::ZERO {
+        return Err(crate::error::GreenterError::Validation(
+            "global base discount exceeds the taxed base".into(),
+        ));
+    }
+    Ok(adjusted / base)
 }
 fn allowance_charges(
     charges: &[AllowanceCharge],
@@ -625,13 +699,21 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
     } = context;
     let (subtotal, tax, _) = totals(items);
     let other_taxes = other_tax_total(items);
-    let charge_total = adjustment_total(charges);
-    let discount_total = adjustment_total(discounts);
+    let (base_discount, base_charge) = base_adjustment_total(charges, discounts);
+    let factor = base_factor(items, base_discount, base_charge)?;
+    let adjusted_tax = if factor == Decimal::ONE {
+        tax
+    } else {
+        rounded(tax * factor)
+    };
+    let line_extension = rounded(subtotal - base_discount + base_charge);
+    let charge_total = rounded(adjustment_total(charges) - base_charge);
+    let discount_total = rounded(adjustment_total(discounts) - base_discount);
     let prepaid_total: Decimal = prepaid.iter().map(|value| rounded(value.amount)).sum();
-    let payable =
-        rounded(subtotal + tax + other_taxes + charge_total - discount_total - prepaid_total);
+    let tax_inclusive = rounded(line_extension + adjusted_tax + other_taxes);
+    let payable = rounded(tax_inclusive + charge_total - discount_total - prepaid_total);
     let global_other_taxes = global_other_tax_subtotals(items, currency);
-    let global_tax = global_tax_subtotals(items, currency);
+    let global_tax = global_tax_subtotals(items, currency, factor);
     let allowance_total = if discount_total > Decimal::ZERO {
         format!(
             "<cbc:AllowanceTotalAmount currencyID=\"{}\">{}</cbc:AllowanceTotalAmount>",
@@ -792,7 +874,7 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
         &format!(
             "<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount>{}{}</cac:TaxTotal>",
             e(currency),
-            money(tax + other_taxes),
+            money(adjusted_tax + other_taxes),
             global_tax,
             global_other_taxes
         ),
@@ -802,9 +884,9 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
         &format!(
             "<cac:{monetary_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID=\"{}\">{}</cbc:TaxInclusiveAmount>{}{}{}{payable_xml}</cac:{monetary_tag}>",
             e(currency),
-            money(subtotal),
+            money(line_extension),
             e(currency),
-            money(subtotal + tax + other_taxes),
+            money(tax_inclusive),
             allowance_total,
             charge_total_xml,
             prepaid_total_xml
@@ -953,10 +1035,22 @@ impl Document for Summary {
     }
     fn xml(&self) -> Result<String> {
         let details = self.details.iter().enumerate().map(|(index, detail)| -> Result<String> {
-            let note = matches!(detail.document_type.code(), "07" | "08");
-            if !matches!(detail.document_type.code(), "03" | "07" | "08") {
+            let document_type = detail.document_type.code();
+            let note = matches!(document_type, "07" | "08");
+            if !matches!(document_type, "03" | "07" | "08") {
                 return Err(crate::error::GreenterError::Validation(
                     "summary supports only receipts (03) and their notes (07/08)".into(),
+                ));
+            }
+            if !valid_summary_id(&detail.id) {
+                return Err(crate::error::GreenterError::Validation(format!(
+                    "summary document ID {} must use a four-character B-series and a positive correlative",
+                    detail.id
+                )));
+            }
+            if !matches!(detail.status.as_str(), "1" | "2" | "3" | "4") {
+                return Err(crate::error::GreenterError::Validation(
+                    "summary status must be 1, 2, 3 or 4".into(),
                 ));
             }
             if note && detail.reference.is_none() {
@@ -971,20 +1065,51 @@ impl Document for Summary {
                     ));
                 }
             }
-            let free_code = detail.free_payment_code.as_deref().unwrap_or("05");
-            if !matches!(free_code, "05" | "06" | "07" | "08" | "09") {
-                return Err(crate::error::GreenterError::Validation(
-                    "summary free payment code must be 05, 06, 07, 08 or 09".into(),
-                ));
-            }
             if [
                 detail.total, detail.taxable, detail.exonerated, detail.unaffected,
-                detail.exported, detail.free, detail.igv, detail.isc,
-                detail.icbper, detail.other_taxes, detail.other_charges,
+                detail.exported, detail.free, detail.free_taxed, detail.free_exonerated,
+                detail.free_unaffected, detail.free_exported, detail.free_igv, detail.igv,
+                detail.isc, detail.icbper, detail.other_taxes, detail.other_charges,
             ].iter().any(|amount| amount.is_sign_negative()) {
                 return Err(crate::error::GreenterError::Validation(
                     "summary amounts cannot be negative".into(),
                 ));
+            }
+            let split_free = !detail.free_taxed.is_zero()
+                || !detail.free_exonerated.is_zero()
+                || !detail.free_unaffected.is_zero()
+                || !detail.free_exported.is_zero();
+            if !detail.free.is_zero() && split_free {
+                return Err(crate::error::GreenterError::Validation(
+                    "summary free amount must use either legacy code 05 or the 06-09 breakdown, not both".into(),
+                ));
+            }
+            if !detail.free_igv.is_zero() && detail.free_taxed.is_zero() {
+                return Err(crate::error::GreenterError::Validation(
+                    "summary free IGV requires a free taxed amount".into(),
+                ));
+            }
+            let free_igv = if detail.free_igv.is_zero() && !detail.free_taxed.is_zero() {
+                rounded(detail.free_taxed * detail.igv_percent / Decimal::from(100))
+            } else {
+                detail.free_igv
+            };
+            let expected_total = rounded(
+                detail.taxable
+                    + detail.exonerated
+                    + detail.unaffected
+                    + detail.exported
+                    + detail.igv
+                    + detail.isc
+                    + detail.icbper
+                    + detail.other_taxes
+                    + detail.other_charges,
+            );
+            if rounded(detail.total) != expected_total {
+                return Err(crate::error::GreenterError::Validation(format!(
+                    "summary total {} does not match the sum of its amounts {}",
+                    detail.total, expected_total
+                )));
             }
             let customer = match (&detail.customer_document_number, &detail.customer_document_type) {
                 (Some(number), Some(kind)) => format!("<cac:AccountingCustomerParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>{}</cbc:AdditionalAccountID>{}</cac:AccountingCustomerParty>", e(number), e(kind.code()), detail.customer_name.as_ref().map(|name| format!("<cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party>", e(name))).unwrap_or_default()),
@@ -997,8 +1122,15 @@ impl Document for Summary {
             let currency = e(self.currency.code());
             let mut payments = String::new();
             for (code, amount) in [
-                ("01", detail.taxable), ("02", detail.exonerated),
-                ("03", detail.unaffected), ("04", detail.exported), (free_code, detail.free),
+                ("01", detail.taxable),
+                ("02", detail.exonerated),
+                ("03", detail.unaffected),
+                ("04", detail.exported),
+                ("05", detail.free),
+                ("06", detail.free_taxed),
+                ("07", detail.free_exonerated),
+                ("08", detail.free_unaffected),
+                ("09", detail.free_exported),
             ] {
                 if code == "01" || !amount.is_zero() {
                     payments.push_str(&format!("<sac:BillingPayment><cbc:PaidAmount currencyID=\"{currency}\">{amount:.2}</cbc:PaidAmount><cbc:InstructionID>{code}</cbc:InstructionID></sac:BillingPayment>"));
@@ -1013,6 +1145,7 @@ impl Document for Summary {
                 (detail.isc, "2000", "ISC", "EXC"),
                 (detail.icbper, "7152", "ICBPER", "OTH"),
                 (detail.other_taxes, "9999", "OTROS", "OTH"),
+                (free_igv, "9996", "GRA", "FRE"),
             ] {
                 if code == "1000" || !amount.is_zero() {
                     let percent = if code == "1000" { format!("<cbc:Percent>{:.2}</cbc:Percent>", detail.igv_percent) } else { String::new() };
@@ -1020,7 +1153,7 @@ impl Document for Summary {
                 }
             }
             Ok(format!("<sac:SummaryDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><cbc:ID>{}</cbc:ID>{customer}{reference}<cac:Status><cbc:ConditionCode>{}</cbc:ConditionCode></cac:Status><sac:TotalAmount currencyID=\"{currency}\">{:.2}</sac:TotalAmount>{payments}{charges}{taxes}</sac:SummaryDocumentsLine>",
-                index + 1, e(detail.document_type.code()), e(&detail.id), e(&detail.status), detail.total))
+                index + 1, e(document_type), e(&detail.id), e(&detail.status), detail.total))
         }).collect::<Result<String>>()?;
         let document_id = format!("RC-{}", self.xml_id);
         Ok(format!(

@@ -598,13 +598,26 @@ pub struct SummaryDetail {
     pub unaffected: Decimal,
     #[serde(default)]
     pub exported: Decimal,
-    /// Referential value; not part of `total`.
+    /// Legacy combined free value, reported with `InstructionID` 05.
+    /// Do not combine it with the per-category free fields below.
     #[serde(default)]
     pub free: Decimal,
-    /// Free-operation category. Defaults to 05 (2018 guide); the newer XSL
-    /// also defines 06–09, but the service's catalog must support them.
+    /// Free taxed operations, reported with `InstructionID` 06.
     #[serde(default)]
-    pub free_payment_code: Option<String>,
+    pub free_taxed: Decimal,
+    /// Free exonerated operations, reported with `InstructionID` 07.
+    #[serde(default)]
+    pub free_exonerated: Decimal,
+    /// Free unaffected operations, reported with `InstructionID` 08.
+    #[serde(default)]
+    pub free_unaffected: Decimal,
+    /// Free exported operations, reported with `InstructionID` 09.
+    #[serde(default)]
+    pub free_exported: Decimal,
+    /// Referential IGV of free taxed operations (tax scheme 9996).
+    /// When omitted it is derived from `free_taxed * igv_percent / 100`.
+    #[serde(default)]
+    pub free_igv: Decimal,
     #[serde(default)]
     pub isc: Decimal,
     #[serde(default)]

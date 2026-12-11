@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [Unreleased]
+
+- Los descuentos globales `02`/`04` y cargos `49` ajustan la base imponible,
+  el IGV y los totales del comprobante.
+- `SummaryDetail` admite la desagregación de operaciones gratuitas `06`–`09`
+  y el IGV referencial `9996`; `free` conserva el código `05`.
+- El resumen diario valida total, estado, serie y referencia antes de firmar.
+
 ## [0.1.5] - 2026-12-11
 
 - Ampliados los catálogos tipados SUNAT para documentos, identificación,

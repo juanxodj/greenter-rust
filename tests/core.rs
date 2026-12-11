@@ -500,6 +500,135 @@ fn payable_and_contado_include_adjustments_and_other_taxes() {
 }
 
 #[test]
+fn global_discount_affecting_base_recalculates_igv_and_totals() {
+    let (company, client) = parties();
+    let mut taxed = item();
+    taxed.charges.clear();
+    taxed.discounts.clear();
+    let invoice = Invoice::builder(
+        "F001-11",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        company,
+        client,
+    )
+    .discount(AllowanceCharge {
+        reason_code: "02".into(),
+        amount: dec!(10),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.10)),
+    })
+    .charge(AllowanceCharge {
+        reason_code: "50".into(),
+        amount: dec!(5),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.05)),
+    })
+    .prepaid_payment(PrepaidPayment {
+        document_id: "ANT-2".into(),
+        document_type: "02".into(),
+        amount: dec!(20),
+    })
+    .add_item(taxed)
+    .build()
+    .unwrap();
+
+    let xml = invoice.xml().unwrap();
+    assert!(xml.contains("<cbc:TaxableAmount currencyID=\"PEN\">90.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">16.20</cbc:TaxAmount>"));
+    assert!(xml.contains("<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">16.20</cbc:TaxAmount>"));
+    assert!(
+        xml.contains("<cbc:LineExtensionAmount currencyID=\"PEN\">90.00</cbc:LineExtensionAmount>")
+    );
+    assert!(
+        xml.contains("<cbc:TaxInclusiveAmount currencyID=\"PEN\">106.20</cbc:TaxInclusiveAmount>")
+    );
+    assert!(xml.contains("<cbc:ChargeTotalAmount currencyID=\"PEN\">5.00</cbc:ChargeTotalAmount>"));
+    assert!(xml.contains("<cbc:PrepaidAmount currencyID=\"PEN\">20.00</cbc:PrepaidAmount>"));
+    assert!(xml.contains("<cbc:PayableAmount currencyID=\"PEN\">91.20</cbc:PayableAmount>"));
+    assert!(xml.contains("<cbc:PaymentMeansID>Contado</cbc:PaymentMeansID><cbc:Amount currencyID=\"PEN\">91.20</cbc:Amount>"));
+    assert!(!xml.contains("<cbc:AllowanceTotalAmount"));
+
+    #[cfg(feature = "xsd")]
+    if let Ok(directory) = std::env::var("GREENTER_UBL_XSD_DIR") {
+        let xml = xml.replace(
+            "<ext:ExtensionContent/>",
+            "<ext:ExtensionContent><test:Placeholder xmlns:test=\"urn:greenter:test\"/></ext:ExtensionContent>",
+        );
+        greenter::validation::validate_xsd(
+            &xml,
+            &format!("{directory}/maindoc/UBL-Invoice-2.1.xsd"),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn global_charge_affecting_base_recalculates_igv_and_totals() {
+    let (company, client) = parties();
+    let mut taxed = item();
+    taxed.charges.clear();
+    taxed.discounts.clear();
+    let invoice = Invoice::builder(
+        "F001-12",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        company,
+        client,
+    )
+    .charge(AllowanceCharge {
+        reason_code: "49".into(),
+        amount: dec!(10),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.10)),
+    })
+    .discount(AllowanceCharge {
+        reason_code: "03".into(),
+        amount: dec!(5),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.05)),
+    })
+    .add_item(taxed)
+    .build()
+    .unwrap();
+
+    let xml = invoice.xml().unwrap();
+    assert!(xml.contains("<cbc:TaxableAmount currencyID=\"PEN\">110.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">19.80</cbc:TaxAmount>"));
+    assert!(xml.contains("<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">19.80</cbc:TaxAmount>"));
+    assert!(xml
+        .contains("<cbc:LineExtensionAmount currencyID=\"PEN\">110.00</cbc:LineExtensionAmount>"));
+    assert!(
+        xml.contains("<cbc:TaxInclusiveAmount currencyID=\"PEN\">129.80</cbc:TaxInclusiveAmount>")
+    );
+    assert!(xml
+        .contains("<cbc:AllowanceTotalAmount currencyID=\"PEN\">5.00</cbc:AllowanceTotalAmount>"));
+    assert!(xml.contains("<cbc:PayableAmount currencyID=\"PEN\">124.80</cbc:PayableAmount>"));
+    assert!(!xml.contains("<cbc:ChargeTotalAmount"));
+}
+
+#[test]
+fn rejects_global_discount_larger_than_taxed_base() {
+    let (company, client) = parties();
+    let mut taxed = item();
+    taxed.charges.clear();
+    taxed.discounts.clear();
+    let invoice = Invoice::builder(
+        "F001-13",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        company,
+        client,
+    )
+    .discount(AllowanceCharge {
+        reason_code: "02".into(),
+        amount: dec!(150),
+        base_amount: dec!(100),
+        factor: None,
+    })
+    .add_item(taxed)
+    .build()
+    .unwrap();
+
+    assert!(invoice.xml().is_err());
+}
+
+#[test]
 fn emits_tax_affectation_per_line_and_global_subtotals() {
     let (company, client) = parties();
     let mut base = item();
@@ -808,7 +937,11 @@ fn generates_summary_and_voided_documents() {
             unaffected: dec!(0),
             exported: dec!(0),
             free: dec!(0),
-            free_payment_code: None,
+            free_taxed: dec!(0),
+            free_exonerated: dec!(0),
+            free_unaffected: dec!(0),
+            free_exported: dec!(0),
+            free_igv: dec!(0),
             isc: dec!(0),
             icbper: dec!(0),
             other_taxes: dec!(0),
@@ -844,7 +977,7 @@ fn generates_summary_and_voided_documents() {
 
 #[test]
 fn summary_emits_all_payments_taxes_and_note_reference() {
-    let mut detail = SummaryDetail {
+    let detail = SummaryDetail {
         document_type: "07".into(),
         id: "BC01-2".into(),
         customer_document_type: Some("1".into()),
@@ -858,8 +991,12 @@ fn summary_emits_all_payments_taxes_and_note_reference() {
         exonerated: dec!(10),
         unaffected: dec!(5),
         exported: dec!(2),
-        free: dec!(20),
-        free_payment_code: None,
+        free: dec!(0),
+        free_taxed: dec!(20),
+        free_exonerated: dec!(0),
+        free_unaffected: dec!(0),
+        free_exported: dec!(0),
+        free_igv: dec!(0),
         isc: dec!(3),
         icbper: dec!(1),
         other_taxes: dec!(0.50),
@@ -887,36 +1024,90 @@ fn summary_emits_all_payments_taxes_and_note_reference() {
         ("02", "10.00"),
         ("03", "5.00"),
         ("04", "2.00"),
-        ("05", "20.00"),
+        ("06", "20.00"),
     ] {
         assert!(xml.contains(&format!("<cbc:PaidAmount currencyID=\"PEN\">{amount}</cbc:PaidAmount><cbc:InstructionID>{code}</cbc:InstructionID>")));
     }
-    for code in ["1000", "2000", "7152", "9999"] {
+    assert!(!xml.contains("<cbc:InstructionID>05</cbc:InstructionID>"));
+    for code in ["1000", "2000", "7152", "9999", "9996"] {
         assert!(xml.contains(&format!("<cbc:ID>{code}</cbc:ID>")));
     }
+    assert!(xml.contains("<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">3.60</cbc:TaxAmount>"));
     assert!(xml.find("<cac:AllowanceCharge>").unwrap() < xml.find("<cac:TaxTotal>").unwrap());
-    detail.free_payment_code = Some("06".into());
+
+    let mut legacy = detail.clone();
+    legacy.free_taxed = dec!(0);
+    legacy.free_igv = dec!(0);
+    legacy.free = dec!(20);
     assert!(Summary {
-        details: vec![detail.clone()],
+        details: vec![legacy.clone()],
         ..summary.clone()
     }
     .xml()
     .unwrap()
-    .contains("<cbc:InstructionID>06</cbc:InstructionID>"));
-    detail.free_payment_code = None;
-    detail.reference = None;
+    .contains("<cbc:InstructionID>05</cbc:InstructionID>"));
+
+    legacy.free_taxed = dec!(1);
     assert!(Summary {
-        details: vec![detail.clone()],
+        details: vec![legacy],
         ..summary.clone()
     }
     .xml()
     .is_err());
-    detail.reference = Some(DocumentReference {
+
+    let mut invalid = detail.clone();
+    invalid.reference = None;
+    assert!(Summary {
+        details: vec![invalid],
+        ..summary.clone()
+    }
+    .xml()
+    .is_err());
+
+    let mut invalid = detail.clone();
+    invalid.reference = Some(DocumentReference {
         id: "F001-1".into(),
         document_type: "01".into(),
     });
     assert!(Summary {
-        details: vec![detail],
+        details: vec![invalid],
+        ..summary.clone()
+    }
+    .xml()
+    .is_err());
+
+    let mut invalid = detail.clone();
+    invalid.status = "9".into();
+    assert!(Summary {
+        details: vec![invalid],
+        ..summary.clone()
+    }
+    .xml()
+    .is_err());
+
+    let mut invalid = detail.clone();
+    invalid.id = "F001-1".into();
+    assert!(Summary {
+        details: vec![invalid],
+        ..summary.clone()
+    }
+    .xml()
+    .is_err());
+
+    let mut invalid = detail.clone();
+    invalid.total = dec!(1);
+    assert!(Summary {
+        details: vec![invalid],
+        ..summary.clone()
+    }
+    .xml()
+    .is_err());
+
+    let mut invalid = detail;
+    invalid.free_taxed = dec!(0);
+    invalid.free_igv = dec!(1);
+    assert!(Summary {
+        details: vec![invalid],
         ..summary.clone()
     }
     .xml()

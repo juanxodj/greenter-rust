@@ -37,15 +37,19 @@ Las cinco guías de factura, boleta, notas y resumen diario están en
 [`docs/sunat/`](docs/sunat/). El resumen RC usa UBL 2.0: configura
 `GREENTER_SUNAT_20_XSD_DIR` con la ruta externa `Archivos XSD/2.0`
 para validar su test contra `UBLPE-SummaryDocuments-1.0.xsd`.
-`SummaryDetail` permite pagos `01`–`05`, referencias a boletas/tickets
-en notas, ISC, ICBPER y otros tributos. El código gratuito predeterminado
-es `05` (guía 2018); `free_payment_code` permite seleccionar `06`–`09`
-según la normativa posterior. En BETA (11/12/2026) el código `05` fue
-rechazado por regla XSL y el `06` por catálogo 11: no se ha confirmado
-la aceptación de operaciones gratuitas dentro de RC. Un resumen mixto
-sin el importe gratuito sí obtuvo CDR `0`. El ejemplo `summary` permite
-repetirlo con `GREENTER_SUMMARY_R2=1` y un `GREENTER_SUMMARY_ID` nuevo;
-`GREENTER_SUMMARY_FREE=1` añade el caso gratuito aún incompatible.
+`SummaryDetail` permite pagos `01`–`05`, la desagregación `06`–`09`
+(gravadas, exoneradas, inafectas y exportación) y `free_igv` para el IGV
+referencial gratuito (tax scheme `9996`), además de referencias a
+boletas/tickets en notas, ISC, ICBPER y otros tributos. `free` conserva
+el código `05` de la guía 2018 y no debe combinarse con la desagregación.
+La actualización de reglas de julio de 2026 programa la desactivación de
+`05` y el uso de `06`–`09` para el 01/01/2027. En BETA (11/12/2026) el
+servicio ya rechaza `05` por la regla XSL y aún no reconoce `06` en el
+catálogo 11, por lo que la
+aceptación de gratuitas en RC no está confirmada. Un resumen mixto sin
+importe gratuito obtuvo CDR `0`. El ejemplo `summary` permite repetirlo
+con `GREENTER_SUMMARY_R2=1` y un `GREENTER_SUMMARY_ID` nuevo;
+`GREENTER_SUMMARY_FREE=1` añade el caso gratuito.
 Los casos de exonerados, gratuitos y notas sobre boletas se contrastan con
 los [ejemplos de Greenter PHP](https://github.com/thegreenter/demo/tree/master/examples).
 Para probarlos manualmente contra SUNAT BETA se incluye
@@ -54,6 +58,11 @@ Para probarlos manualmente contra SUNAT BETA se incluye
 `GREENTER_SOL_PASSWORD` y `GREENTER_BETA_RECEIPT` (una boleta ya aceptada
 del mismo emisor). Con `GREENTER_BETA_CASE` se puede elegir `exonerada`,
 `inafecta`, `gratuita` o `nota`; sin ella se envían los cuatro casos.
+Para las validaciones R2 se incluye `cargo run --example beta_r2`, que
+prueba facturas con descuento `02`/cargo `49` y las variantes de RC
+`free06`/`free05`; usa el mismo entorno que `beta_r1` salvo
+`GREENTER_BETA_RECEIPT`. Con `GREENTER_BETA_CASE` se elige `descuento`,
+`cargo`, `free06` o `free05`.
 No utilices credenciales de producción para este ejemplo.
 
 ## Reutilizarla en otro proyecto Rust
