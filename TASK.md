@@ -100,6 +100,8 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Documentar uso de esquemas oficiales externos y resolución de imports.
 - [x] Añadir CI, configuración de `cargo-deny` y documentación de seguridad.
 - [x] Ejecutar `cargo-deny` en CI y documentar publicación semver y docs.rs.
+- [x] Ampliar catálogos tipados SUNAT para identificación, documentos, tributos,
+  monedas, medios de pago y motivos de notas.
 
 ## Validaciones ejecutadas
 

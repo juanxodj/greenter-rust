@@ -11,8 +11,8 @@ pub mod ubl;
 pub mod validation;
 
 pub use catalog::{
-    sunat_error_description, CreditNoteReason, Currency, DocumentType, OperationType,
-    PaymentMethod, TaxAffectation,
+    sunat_error_description, CreditNoteReason, Currency, DebitNoteReason, DocumentIdType,
+    DocumentType, OperationType, PaymentMethod, TaxAffectation,
 };
 pub use client::{BillResult, Greenter, GreenterBuilder, StatusResult, TicketResult};
 pub use endpoint::SunatEnvironment;

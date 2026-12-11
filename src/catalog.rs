@@ -27,6 +27,9 @@ pub enum DocumentType {
     Receipt,
     CreditNote,
     DebitNote,
+    PurchaseSettlement,
+    Withholding,
+    Perception,
 }
 
 impl DocumentType {
@@ -36,6 +39,30 @@ impl DocumentType {
             Self::Receipt => "03",
             Self::CreditNote => "07",
             Self::DebitNote => "08",
+            Self::PurchaseSettlement => "04",
+            Self::Withholding => "20",
+            Self::Perception => "40",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentIdType {
+    Other,
+    NationalId,
+    ForeignResidentId,
+    TaxId,
+    Passport,
+}
+
+impl DocumentIdType {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Other => "0",
+            Self::NationalId => "1",
+            Self::ForeignResidentId => "4",
+            Self::TaxId => "6",
+            Self::Passport => "7",
         }
     }
 }
@@ -45,6 +72,8 @@ pub enum OperationType {
     DomesticSale,
     Export,
     NonTaxable,
+    ExportOfServices,
+    FreeTransfer,
 }
 
 impl OperationType {
@@ -53,6 +82,8 @@ impl OperationType {
             Self::DomesticSale => "0101",
             Self::Export => "0200",
             Self::NonTaxable => "1001",
+            Self::ExportOfServices => "0201",
+            Self::FreeTransfer => "1002",
         }
     }
 }
@@ -60,16 +91,42 @@ impl OperationType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaxAffectation {
     Taxed,
+    TaxedPrize,
+    TaxedDonation,
+    TaxedWithdrawal,
+    TaxedAdvertising,
+    TaxedBonus,
+    TaxedEmployeeDelivery,
     Exonerated,
     Unaffected,
+    UnaffectedBonus,
+    UnaffectedWithdrawal,
+    UnaffectedMedicalSamples,
+    UnaffectedCollectiveAgreement,
+    UnaffectedPrize,
+    UnaffectedAdvertising,
+    Export,
 }
 
 impl TaxAffectation {
     pub const fn code(self) -> &'static str {
         match self {
             Self::Taxed => "10",
+            Self::TaxedPrize => "11",
+            Self::TaxedDonation => "12",
+            Self::TaxedWithdrawal => "13",
+            Self::TaxedAdvertising => "14",
+            Self::TaxedBonus => "15",
+            Self::TaxedEmployeeDelivery => "16",
             Self::Exonerated => "20",
             Self::Unaffected => "30",
+            Self::UnaffectedBonus => "31",
+            Self::UnaffectedWithdrawal => "32",
+            Self::UnaffectedMedicalSamples => "33",
+            Self::UnaffectedCollectiveAgreement => "34",
+            Self::UnaffectedPrize => "35",
+            Self::UnaffectedAdvertising => "36",
+            Self::Export => "40",
         }
     }
 }
@@ -79,6 +136,16 @@ pub enum Currency {
     Pen,
     Usd,
     Eur,
+    Boliviano,
+    BrazilianReal,
+    CanadianDollar,
+    ChileanPeso,
+    ChineseYuan,
+    ColombianPeso,
+    PoundSterling,
+    MexicanPeso,
+    SwissFranc,
+    JapaneseYen,
 }
 
 impl Currency {
@@ -87,25 +154,45 @@ impl Currency {
             Self::Pen => "PEN",
             Self::Usd => "USD",
             Self::Eur => "EUR",
+            Self::Boliviano => "BOB",
+            Self::BrazilianReal => "BRL",
+            Self::CanadianDollar => "CAD",
+            Self::ChileanPeso => "CLP",
+            Self::ChineseYuan => "CNY",
+            Self::ColombianPeso => "COP",
+            Self::PoundSterling => "GBP",
+            Self::MexicanPeso => "MXN",
+            Self::SwissFranc => "CHF",
+            Self::JapaneseYen => "JPY",
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaymentMethod {
+    AccountDeposit,
     Cash,
+    Draft,
     BankTransfer,
-    CreditCard,
     DebitCard,
+    CreditCard,
+    Check,
+    ElectronicPayment,
+    Other,
 }
 
 impl PaymentMethod {
     pub const fn code(self) -> &'static str {
         match self {
-            Self::Cash => "001",
+            Self::AccountDeposit => "001",
+            Self::Cash => "008",
+            Self::Draft => "002",
             Self::BankTransfer => "003",
-            Self::CreditCard => "005",
-            Self::DebitCard => "006",
+            Self::DebitCard => "005",
+            Self::CreditCard => "006",
+            Self::Check => "007",
+            Self::ElectronicPayment => "009",
+            Self::Other => "010",
         }
     }
 }
@@ -113,9 +200,24 @@ impl PaymentMethod {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CreditNoteReason {
     Annulling,
+    /// Compatibility alias for the former global price-adjustment variant.
     PriceAdjustment,
+    /// Compatibility alias for the former item-discount variant.
     Discount,
+    /// Compatibility alias for the former return-of-goods variant.
     ReturnOfGoods,
+    AnnullingForTaxIdError,
+    DescriptionCorrection,
+    GlobalDiscount,
+    ItemDiscount,
+    TotalReturn,
+    ItemReturn,
+    Bonus,
+    ValueReduction,
+    Other,
+    ExportAdjustment,
+    ExoneratedAmountAdjustment,
+    UnaffectedAmountAdjustment,
 }
 
 impl CreditNoteReason {
@@ -125,6 +227,37 @@ impl CreditNoteReason {
             Self::PriceAdjustment => "04",
             Self::Discount => "05",
             Self::ReturnOfGoods => "07",
+            Self::AnnullingForTaxIdError => "02",
+            Self::DescriptionCorrection => "03",
+            Self::GlobalDiscount => "04",
+            Self::ItemDiscount => "05",
+            Self::TotalReturn => "06",
+            Self::ItemReturn => "07",
+            Self::Bonus => "08",
+            Self::ValueReduction => "09",
+            Self::Other => "10",
+            Self::ExportAdjustment => "11",
+            Self::ExoneratedAmountAdjustment => "12",
+            Self::UnaffectedAmountAdjustment => "13",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebitNoteReason {
+    Interest,
+    ValueIncrease,
+    Penalty,
+    Other,
+}
+
+impl DebitNoteReason {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Interest => "01",
+            Self::ValueIncrease => "02",
+            Self::Penalty => "03",
+            Self::Other => "10",
         }
     }
 }
@@ -132,8 +265,8 @@ impl CreditNoteReason {
 #[cfg(test)]
 mod tests {
     use super::{
-        sunat_error_description, CreditNoteReason, Currency, DocumentType, OperationType,
-        PaymentMethod, TaxAffectation,
+        sunat_error_description, CreditNoteReason, Currency, DebitNoteReason, DocumentIdType,
+        DocumentType, OperationType, PaymentMethod, TaxAffectation,
     };
 
     #[test]
@@ -147,10 +280,14 @@ mod tests {
     #[test]
     fn exposes_common_catalog_codes() {
         assert_eq!(DocumentType::Receipt.code(), "03");
+        assert_eq!(DocumentIdType::TaxId.code(), "6");
         assert_eq!(OperationType::Export.code(), "0200");
         assert_eq!(TaxAffectation::Taxed.code(), "10");
+        assert_eq!(TaxAffectation::UnaffectedAdvertising.code(), "36");
         assert_eq!(Currency::Usd.code(), "USD");
         assert_eq!(PaymentMethod::BankTransfer.code(), "003");
-        assert_eq!(CreditNoteReason::ReturnOfGoods.code(), "07");
+        assert_eq!(PaymentMethod::Cash.code(), "008");
+        assert_eq!(CreditNoteReason::ItemReturn.code(), "07");
+        assert_eq!(DebitNoteReason::Penalty.code(), "03");
     }
 }

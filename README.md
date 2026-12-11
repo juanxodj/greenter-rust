@@ -255,6 +255,11 @@ greenter = {
 La API síncrona está disponible mediante `send_blocking()`,
 `send_summary_blocking()` y `get_status_blocking()`.
 
+Los catálogos tipados exportados por la crate incluyen `DocumentIdType`,
+`DocumentType`, `OperationType`, `TaxAffectation`, `Currency`,
+`PaymentMethod`, `CreditNoteReason` y `DebitNoteReason`. Cada enum expone
+`code()` para obtener el código SUNAT correspondiente.
+
 ## Validación XML opcional
 
 Para validar que el XML esté bien formado y tenga la estructura UBL mínima antes
