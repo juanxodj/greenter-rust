@@ -109,11 +109,11 @@ Para actualizar una dependencia Git:
 cargo update -p greenter
 ```
 
-Cuando la crate se publique en crates.io, la dependencia podrá declararse así:
+La crate está publicada en crates.io:
 
 ```toml
 [dependencies]
-greenter = "0.1"
+greenter = "0.2"
 ```
 
 Para publicar una nueva versión en crates.io, actualiza `version` en
@@ -128,9 +128,9 @@ cargo publish
 
 ```rust
 use greenter::{
-    Address, Client, Company, Greenter, Invoice, Item, SunatEnvironment,
+    dec, Address, Client, Company, Date, Greenter, Invoice, Item, SunatEnvironment,
+    TaxAffectation,
 };
-use jiff::civil::date;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -138,10 +138,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let documento = Invoice::builder(
         "F001-1",
-        date(2026, 1, 15),
+        Date::constant(2026, 1, 15),
         Company {
             ruc: "20000000001".into(),
             name: "EMPRESA DEMO S.A.C.".into(),
+            commercial_name: None,
+            telephone: None,
+            email: None,
             address: Some(Address {
                 ubigeo: Some("150101".into()),
                 street: "AV. DEMO 123".into(),
@@ -159,10 +162,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .add_item(Item {
         description: "Servicio de demostración".into(),
-        quantity: 1.0,
+        quantity: dec!(1),
         unit_code: "NIU".into(),
-        unit_price: 100.0,
-        tax_percent: 18.0,
+        unit_price: dec!(100),
+        tax_percent: dec!(18),
+        tax_affectation: TaxAffectation::Taxed,
+        product_code: None,
+        gtin: None,
+        sunat_code: None,
+        attributes: vec![],
+        charges: vec![],
+        discounts: vec![],
+        isc_amount: None,
+        icbper_amount: None,
+        other_tax_amount: None,
     })
     .build()?;
 
@@ -187,37 +200,46 @@ let boleta = Invoice::builder(id, fecha, empresa, cliente)
     .build()?;
 ```
 
+### Migración a 0.2
+
+- `chrono::NaiveDate` fue reemplazado por `jiff::civil::Date`, reexportado como
+  `greenter::Date`. Por ejemplo, `NaiveDate::from_ymd_opt(2026, 1, 15).unwrap()`
+  pasa a `Date::constant(2026, 1, 15)` o `jiff::civil::date(2026, 1, 15)`.
+- Los importes usan `rust_decimal::Decimal`; el macro `greenter::dec!` está
+  reexportado para construir valores como `dec!(18)`.
+- `TaxAffectation::Free` está deprecada: usa `TaxAffectation::ExoneratedFree`.
+
 ### Descuentos, cargos, cuotas y anticipos
 
 Los comprobantes permiten agregar ajustes globales y condiciones comerciales:
 
 ```rust
 use greenter::{
-    AllowanceCharge, DocumentReference, PaymentInstallment, PrepaidPayment,
+    dec, AllowanceCharge, DocumentReference, PaymentInstallment, PrepaidPayment,
 };
 
 let documento = Invoice::builder(id, fecha, empresa, cliente)
     .discount(AllowanceCharge {
         reason_code: "00".into(),
-        amount: 10.0,
-        base_amount: 100.0,
-        factor: Some(0.10),
+        amount: dec!(10),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.10)),
     })
     .charge(AllowanceCharge {
         reason_code: "50".into(),
-        amount: 5.0,
-        base_amount: 100.0,
-        factor: Some(0.05),
+        amount: dec!(5),
+        base_amount: dec!(100),
+        factor: Some(dec!(0.05)),
     })
     .installment(PaymentInstallment {
-        amount: 113.0,
+        amount: dec!(113),
         due_date: Some(fecha),
         currency: None,
     })
     .prepaid_payment(PrepaidPayment {
         document_id: "ANT-1".into(),
         document_type: "02".into(),
-        amount: 20.0,
+        amount: dec!(20),
     })
     .reference(DocumentReference {
         id: "OC-123".into(),

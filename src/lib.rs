@@ -1,4 +1,71 @@
 //! SUNAT electronic invoicing primitives for Rust.
+//!
+//! # Ejemplo
+//!
+//! ```no_run
+//! use greenter::{
+//!     dec, Address, Client, Company, Date, Greenter, Invoice, Item, SunatEnvironment,
+//!     TaxAffectation,
+//! };
+//!
+//! #[tokio::main]
+//! async fn main() -> Result<(), Box<dyn std::error::Error>> {
+//!     let pfx = std::fs::read("certificado.pfx")?;
+//!
+//!     let documento = Invoice::builder(
+//!         "F001-1",
+//!         Date::constant(2026, 1, 15),
+//!         Company {
+//!             ruc: "20000000001".into(),
+//!             name: "EMPRESA DEMO S.A.C.".into(),
+//!             commercial_name: None,
+//!             telephone: None,
+//!             email: None,
+//!             address: Some(Address {
+//!                 ubigeo: Some("150101".into()),
+//!                 street: "AV. DEMO 123".into(),
+//!                 city: Some("LIMA".into()),
+//!                 country_subdivision: Some("LIMA".into()),
+//!                 country: "PE".into(),
+//!             }),
+//!         },
+//!         Client {
+//!             document_type: "6".into(),
+//!             document_number: "20000000001".into(),
+//!             name: "CLIENTE DEMO".into(),
+//!             address: None,
+//!         },
+//!     )
+//!     .add_item(Item {
+//!         description: "Servicio de demostración".into(),
+//!         quantity: dec!(1),
+//!         unit_code: "NIU".into(),
+//!         unit_price: dec!(100),
+//!         tax_percent: dec!(18),
+//!         tax_affectation: TaxAffectation::Taxed,
+//!         product_code: None,
+//!         gtin: None,
+//!         sunat_code: None,
+//!         attributes: vec![],
+//!         charges: vec![],
+//!         discounts: vec![],
+//!         isc_amount: None,
+//!         icbper_amount: None,
+//!         other_tax_amount: None,
+//!     })
+//!     .build()?;
+//!
+//!     let sunat = Greenter::builder()
+//!         .environment(SunatEnvironment::Beta)
+//!         .pfx(&pfx, "contraseña-del-pfx")?
+//!         .clave_sol("20000000001", "MODDATOS", "moddatos")
+//!         .build()?;
+//!
+//!     let resultado = sunat.send(&documento).await?;
+//!     println!("Aceptado: {}", resultado.success);
+//!     Ok(())
+//! }
+//! ```
 
 pub mod catalog;
 pub mod cdr;
@@ -17,7 +84,9 @@ pub use catalog::{
 pub use client::{BillResult, Greenter, GreenterBuilder, StatusResult, TicketResult};
 pub use endpoint::SunatEnvironment;
 pub use error::{GreenterError, Result};
+pub use jiff::civil::Date;
 pub use model::*;
 pub use rust_decimal::Decimal;
+pub use rust_decimal_macros::dec;
 pub use sign::Certificate;
 pub use ubl::Document;
