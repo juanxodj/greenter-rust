@@ -235,6 +235,24 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     let retained_xml = retained.xml().unwrap();
     assert!(retained_xml.contains("<cbc:ID>Retencion</cbc:ID>"));
 
+    let mut taxed_item = item();
+    taxed_item.isc_amount = Some(4.0);
+    taxed_item.icbper_amount = Some(1.0);
+    taxed_item.other_tax_amount = Some(0.5);
+    let other_taxes = Invoice::builder(
+        "F001-7",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        parties().0,
+        parties().1,
+    )
+    .add_item(taxed_item)
+    .build()
+    .unwrap();
+    let other_taxes_xml = other_taxes.xml().unwrap();
+    assert!(other_taxes_xml.contains("<cbc:ID>2000</cbc:ID>"));
+    assert!(other_taxes_xml.contains("<cbc:ID>7152</cbc:ID>"));
+    assert!(other_taxes_xml.contains("<cbc:ID>9999</cbc:ID>"));
+
     let extended = Invoice::builder(
         "F001-6",
         NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),

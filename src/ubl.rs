@@ -28,6 +28,43 @@ fn total(items: &[Item]) -> (f64, f64) {
         .sum();
     (subtotal, tax)
 }
+fn other_tax_total(items: &[Item]) -> f64 {
+    items
+        .iter()
+        .map(|item| {
+            item.isc_amount.unwrap_or(0.0)
+                + item.icbper_amount.unwrap_or(0.0)
+                + item.other_tax_amount.unwrap_or(0.0)
+        })
+        .sum()
+}
+fn global_other_tax_subtotals(items: &[Item], currency: &str) -> String {
+    let isc = items.iter().filter_map(|item| item.isc_amount).sum::<f64>();
+    let icbper = items
+        .iter()
+        .filter_map(|item| item.icbper_amount)
+        .sum::<f64>();
+    let other = items
+        .iter()
+        .filter_map(|item| item.other_tax_amount)
+        .sum::<f64>();
+    let subtotal = |amount: f64, id: &str, name: &str, code: &str| {
+        if amount > 0.0 {
+            format!(
+                "<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>{}</cbc:ID><cbc:Name>{}</cbc:Name><cbc:TaxTypeCode>{}</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>",
+                e(currency), money(amount), id, name, code
+            )
+        } else {
+            String::new()
+        }
+    };
+    format!(
+        "{}{}{}",
+        subtotal(isc, "2000", "ISC", "EXC"),
+        subtotal(icbper, "7152", "ICBPER", "OTH"),
+        subtotal(other, "9999", "OTROS", "OTH")
+    )
+}
 fn adjustment_total(values: &[AllowanceCharge]) -> f64 {
     values.iter().map(|value| value.amount).sum()
 }
@@ -247,10 +284,12 @@ fn header(
     extra: &str,
 ) -> String {
     let (subtotal, tax) = total(items);
+    let other_taxes = other_tax_total(items);
     let charge_total = adjustment_total(charges);
     let discount_total = adjustment_total(discounts);
     let prepaid_total: f64 = prepaid.iter().map(|value| value.amount).sum();
-    let payable = subtotal + tax + charge_total - discount_total - prepaid_total;
+    let payable = subtotal + tax + other_taxes + charge_total - discount_total - prepaid_total;
+    let global_other_taxes = global_other_tax_subtotals(items, currency);
     let allowance_total = if discount_total > 0.0 {
         format!(
             "<cbc:AllowanceTotalAmount currencyID=\"{}\">{}</cbc:AllowanceTotalAmount>",
@@ -348,7 +387,7 @@ fn header(
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <{root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:{root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
- <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="{}">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount>{}{}{}{payable_xml}</cac:{monetary_tag}>{rendered_lines}</Invoice>"#,
+ <ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions><cbc:UBLVersionID>2.1</cbc:UBLVersionID><cbc:CustomizationID>2.0</cbc:CustomizationID><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate>{}{}<cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode>{}{}<cac:AccountingSupplierParty>{}</cac:AccountingSupplierParty>{}{}{}<cac:TaxTotal><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="{}">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID="{}">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>{}</cac:TaxTotal><cac:{monetary_tag}><cbc:LineExtensionAmount currencyID="{}">{}</cbc:LineExtensionAmount><cbc:TaxInclusiveAmount currencyID="{}">{}</cbc:TaxInclusiveAmount>{}{}{}{payable_xml}</cac:{monetary_tag}>{rendered_lines}</Invoice>"#,
          e(id),
          date,
          type_code,
@@ -361,13 +400,14 @@ fn header(
             format!("{delivery_details}{payment_details}{payment_terms}"),
          allowance_charges(charges, discounts, currency),
         e(currency),
-        money(tax),
+         money(tax + other_taxes),
         e(currency),
         money(subtotal),
-        e(currency),
-        money(tax),
-        e(currency),
-        money(subtotal),
+         e(currency),
+         money(tax),
+          global_other_taxes,
+          e(currency),
+          money(subtotal),
           e(currency),
           money(subtotal + tax),
            allowance_total,

@@ -55,6 +55,7 @@ Greenter PHP, no en XML construido por ensayo y error.
   `10703410001-01-F001-2`, CDR `0`, aceptada.
 - [x] Añadir catálogos tipados para comprobantes, operaciones y afectación IGV.
 - [x] Añadir retención y subtotales de ISC, ICBPER y otros tributos por línea.
+- [x] Incluir ISC, ICBPER y otros tributos en el `TaxTotal` global.
 - [x] Añadir datos extendidos del emisor, delivery, incoterm y agente de ventas.
 - [x] Ampliar catálogos tipados con monedas, medios de pago y motivos de nota de crédito.
 - [x] Añadir changelog, badges y workflow de publicación por tags.
