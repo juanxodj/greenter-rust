@@ -64,6 +64,7 @@ pub(crate) struct LineAmounts {
     pub(crate) other_taxes: Decimal,
 }
 
+#[allow(deprecated)]
 fn is_free(affectation: TaxAffectation) -> bool {
     matches!(
         affectation,
@@ -176,7 +177,7 @@ fn global_tax_subtotals(items: &[Item], currency: &str, base_factor: Decimal) ->
         };
         if let Some((_, taxable, tax)) = groups
             .iter_mut()
-            .find(|(group, _, _)| group.exemption == key.exemption)
+            .find(|(group, _, _)| group.scheme_id == key.scheme_id)
         {
             *taxable += taxable_amount;
             *tax += tax_amount;
@@ -1152,11 +1153,11 @@ impl Document for Summary {
             ] {
                 if instruction == SummaryInstruction::Taxed || !amount.is_zero() {
                     let code = instruction.code();
-                    payments.push_str(&format!("<sac:BillingPayment><cbc:PaidAmount currencyID=\"{currency}\">{amount:.2}</cbc:PaidAmount><cbc:InstructionID>{code}</cbc:InstructionID></sac:BillingPayment>"));
+                    payments.push_str(&format!("<sac:BillingPayment><cbc:PaidAmount currencyID=\"{currency}\">{}</cbc:PaidAmount><cbc:InstructionID>{code}</cbc:InstructionID></sac:BillingPayment>", money(amount)));
                 }
             }
             let charges = if detail.other_charges.is_zero() { String::new() } else {
-                format!("<cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:Amount currencyID=\"{currency}\">{:.2}</cbc:Amount></cac:AllowanceCharge>", detail.other_charges)
+                format!("<cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:Amount currencyID=\"{currency}\">{}</cbc:Amount></cac:AllowanceCharge>", money(detail.other_charges))
             };
             let mut taxes = String::new();
             for (amount, code, name, kind) in [
@@ -1167,12 +1168,12 @@ impl Document for Summary {
                 (free_igv, "9996", "GRA", "FRE"),
             ] {
                 if code == "1000" || !amount.is_zero() {
-                    let percent = if code == "1000" { format!("<cbc:Percent>{:.2}</cbc:Percent>", detail.igv_percent) } else { String::new() };
-                    taxes.push_str(&format!("<cac:TaxTotal><cbc:TaxAmount currencyID=\"{currency}\">{amount:.2}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{currency}\">{amount:.2}</cbc:TaxAmount><cac:TaxCategory>{percent}<cac:TaxScheme><cbc:ID>{code}</cbc:ID><cbc:Name>{name}</cbc:Name><cbc:TaxTypeCode>{kind}</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>"));
+                    let percent = if code == "1000" { format!("<cbc:Percent>{}</cbc:Percent>", money(detail.igv_percent)) } else { String::new() };
+                    taxes.push_str(&format!("<cac:TaxTotal><cbc:TaxAmount currencyID=\"{currency}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{currency}\">{}</cbc:TaxAmount><cac:TaxCategory>{percent}<cac:TaxScheme><cbc:ID>{code}</cbc:ID><cbc:Name>{name}</cbc:Name><cbc:TaxTypeCode>{kind}</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>", money(amount), money(amount)));
                 }
             }
-            Ok(format!("<sac:SummaryDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><cbc:ID>{}</cbc:ID>{customer}{reference}<cac:Status><cbc:ConditionCode>{}</cbc:ConditionCode></cac:Status><sac:TotalAmount currencyID=\"{currency}\">{:.2}</sac:TotalAmount>{payments}{charges}{taxes}</sac:SummaryDocumentsLine>",
-                index + 1, e(document_type), e(&detail.id), e(&detail.status), detail.total))
+            Ok(format!("<sac:SummaryDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><cbc:ID>{}</cbc:ID>{customer}{reference}<cac:Status><cbc:ConditionCode>{}</cbc:ConditionCode></cac:Status><sac:TotalAmount currencyID=\"{currency}\">{}</sac:TotalAmount>{payments}{charges}{taxes}</sac:SummaryDocumentsLine>",
+                index + 1, e(document_type), e(&detail.id), e(&detail.status), money(detail.total)))
         }).collect::<Result<String>>()?;
         let document_id = format!("RC-{}", self.xml_id);
         Ok(format!(

@@ -537,6 +537,8 @@ fn global_discount_affecting_base_recalculates_igv_and_totals() {
             &format!("{directory}/maindoc/UBL-Invoice-2.1.xsd"),
         )
         .unwrap();
+    } else {
+        eprintln!("skipping UBL 2.1 XSD validation: GREENTER_UBL_XSD_DIR is not set");
     }
 }
 
@@ -713,7 +715,7 @@ fn emits_tax_affectation_per_line_and_global_subtotals() {
     let mut exported = base.clone();
     exported.tax_affectation = TaxAffectation::Export;
     let mut free = base.clone();
-    free.tax_affectation = TaxAffectation::Free;
+    free.tax_affectation = TaxAffectation::ExoneratedFree;
 
     let invoice = Invoice::builder("F001-10", jiff::civil::date(2026, 12, 11), company, client)
         .add_item(base)
@@ -776,8 +778,13 @@ fn free_lines_do_not_increase_payable_amount() {
         "<cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00"
     ));
     assert!(xml.contains(
-        "<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">0.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount>"
+        "<cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">0.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">200.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">18.00</cbc:TaxAmount>"
     ));
+    assert_eq!(
+        xml.matches("<cbc:ID>9996</cbc:ID>").count(),
+        5,
+        "each free line reports 9996 twice and the header only once"
+    );
     assert!(xml.contains(
         "<cac:Price><cbc:PriceAmount currencyID=\"PEN\">0.00</cbc:PriceAmount></cac:Price>"
     ));
@@ -869,6 +876,7 @@ fn ubl_references_and_advance_payments_follow_schema_order() {
 #[test]
 fn validates_advanced_documents_against_external_ubl_schemas() {
     let Ok(directory) = std::env::var("GREENTER_UBL_XSD_DIR") else {
+        eprintln!("skipping advanced UBL XSD validation: GREENTER_UBL_XSD_DIR is not set");
         return;
     };
     let date = jiff::civil::date(2026, 12, 11);
@@ -1187,5 +1195,7 @@ fn summary_emits_all_payments_taxes_and_note_reference() {
             &format!("{directory}/maindoc/UBLPE-SummaryDocuments-1.0.xsd"),
         )
         .unwrap();
+    } else {
+        eprintln!("skipping SUNAT 2.0 XSD validation: GREENTER_SUNAT_20_XSD_DIR is not set");
     }
 }

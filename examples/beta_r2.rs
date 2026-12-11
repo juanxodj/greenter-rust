@@ -182,6 +182,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         print_bill("descuento anticipo 04", &result);
     }
 
+    if selected == "all" || selected == "free_mixed" {
+        let mut taxed_free = item_for(TaxAffectation::TaxedBonus);
+        taxed_free.tax_percent = dec!(18);
+        let mut unaffected_free = item_for(TaxAffectation::UnaffectedFree);
+        unaffected_free.unit_price = dec!(50);
+        let invoice = Invoice::builder(
+            format!("F001-{}", base + 4),
+            date,
+            company.clone(),
+            client.clone(),
+        )
+        .add_item(item())
+        .add_item(taxed_free)
+        .add_item(unaffected_free)
+        .build()?;
+        let result = see.send(&invoice).await?;
+        print_bill("gratuitos mixtos 15/37", &result);
+    }
+
     let free_cases = [
         (
             "free05",

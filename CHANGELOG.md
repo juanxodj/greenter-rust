@@ -2,6 +2,18 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.2.1] - 2026-12-11
+
+- Unifica los subtotales `9996` de operaciones gratuitas para no repetir el
+  tributo en el `TaxTotal` global. Validado en BETA con `F001-47028981`
+  (gratuitos `15` y `37`), CDR `0`.
+- Los importes del resumen diario usan el mismo redondeo half-up que el resto
+  de documentos.
+- `build()` y `xml()` rechazan cantidades con más de 10 decimales.
+- `TaxAffectation::Free` queda deprecada; se eliminará en `0.3.0`.
+- Los tests XSD avisan cuando faltan los directorios de esquemas.
+- Los scripts BETA se excluyen del paquete publicado.
+
 ## [0.2.0] - 2026-12-11
 
 - **Cambio incompatible**: las fechas públicas pasan de `chrono::NaiveDate`

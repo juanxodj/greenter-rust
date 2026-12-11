@@ -304,3 +304,26 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
 - [x] **Migrar de `chrono` a `jiff`**: `NaiveDate` se sustituyó por
   `jiff::civil::Date` en los modelos públicos y `RUSTSEC-2026-0543` se
   eliminó de `deny.toml`.
+
+## Backlog de revisión (tercera revisión 2026-12-11, v0.2.0)
+
+### T1 — Importante
+
+- [x] **Tributo 9996 repetido en el `TaxTotal` global**: `global_tax_subtotals`
+  (`src/ubl.rs`) agrupa por `scheme_id` y emite un único subtotal `9996` con
+  la base y el IGV referencial sumados. Test con gratuitos gravados (`15`) e
+  inafectos (`37`) en `tests/core.rs`. Validado en BETA con
+  `F001-47028981`, CDR `0`.
+
+### T2 — Menores
+
+- [x] **Tests XSD que pasan en silencio**: al faltar `GREENTER_UBL_XSD_DIR` o
+  `GREENTER_SUNAT_20_XSD_DIR` se imprime un aviso; siguen ejecutándose en CI.
+- [x] **Variante duplicada `TaxAffectation::Free`**: marcada `#[deprecated]`
+  con eliminación prevista para `0.3.0`.
+- [x] **Redondeo del resumen diario**: los importes del RC usan `money()`
+  (half-up), incluido el porcentaje de IGV.
+- [x] **Escala de la cantidad**: `build()` y `xml()` rechazan cantidades con
+  más de 10 decimales.
+- [x] **Scripts BETA en el paquete**: `examples/beta_r1.rs` y
+  `examples/beta_r2.rs` se excluyen de `cargo package`.

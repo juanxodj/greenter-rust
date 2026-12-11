@@ -1,7 +1,7 @@
 use crate::{
     catalog::{Currency, DocumentIdType, DocumentType},
     error::{GreenterError, Result},
-    model::{Invoice, Note},
+    model::{Invoice, Item, Note},
 };
 use quick_xml::{events::Event, Reader};
 use rust_decimal::Decimal;
@@ -147,8 +147,20 @@ fn line_total(item: &crate::model::Item) -> Decimal {
     line.subtotal + line.igv + line.other_taxes
 }
 
+fn validate_item_quantities(items: &[Item]) -> Result<()> {
+    for item in items {
+        if item.quantity.scale() > 10 {
+            return Err(GreenterError::Validation(
+                "item quantity supports at most 10 decimal places".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Validates business rules that apply before an invoice is serialized.
 pub fn validate_invoice(invoice: &Invoice) -> Result<()> {
+    validate_item_quantities(&invoice.items)?;
     validate_ruc(&invoice.company.ruc)?;
     validate_invoice_id(&invoice.id, &invoice.document_type)?;
     if !matches!(invoice.client.document_type, DocumentIdType::Other) {
@@ -191,6 +203,7 @@ pub fn validate_invoice(invoice: &Invoice) -> Result<()> {
 
 /// Validates business rules for a credit or debit note.
 pub fn validate_note(note: &Note) -> Result<()> {
+    validate_item_quantities(&note.items)?;
     validate_ruc(&note.company.ruc)?;
     validate_client(&note.client.document_type, &note.client.document_number)?;
 
@@ -470,6 +483,20 @@ mod tests {
             .unwrap()
         )
         .is_ok());
+    }
+
+    #[test]
+    fn rejects_quantities_with_more_than_ten_decimals() {
+        let date = jiff::civil::date(2026, 12, 11);
+        let invoice = |quantity| {
+            let mut line = item(dec!(1));
+            line.quantity = quantity;
+            Invoice::builder("F001-6", date, company(), client(DocumentIdType::TaxId))
+                .add_item(line)
+                .build()
+        };
+        assert!(invoice(dec!(1.1234567890)).is_ok());
+        assert!(invoice(dec!(1.12345678901)).is_err());
     }
 
     #[cfg(feature = "xsd")]

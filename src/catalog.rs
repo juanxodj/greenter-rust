@@ -220,10 +220,15 @@ pub enum TaxAffectation {
     UnaffectedFree,
     Export,
     /// Free-of-charge operation (catalog 07 code 21).
+    #[deprecated(
+        since = "0.2.1",
+        note = "use `TaxAffectation::ExoneratedFree`; `Free` will be removed in 0.3.0"
+    )]
     Free,
 }
 
 impl TaxAffectation {
+    #[allow(deprecated)]
     pub const fn code(self) -> &'static str {
         match self {
             Self::Taxed => "10",
