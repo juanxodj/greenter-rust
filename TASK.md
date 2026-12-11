@@ -244,11 +244,14 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
   (CDR `0` en los cuatro casos, usando el certificado demo).
   El gratuito necesitó una base y un tributo **referenciales** en su
   `TaxSubtotal` global sin incluirlos en el impuesto ni total cobrable.
-- [ ] Validar con el paquete XSD específico de SUNAT (respondió HTTP 403);
-  las pruebas locales y CI usan el XSD normativo UBL 2.1 de OASIS.
-  Una copia comunitaria (`seniorpe/sunat-ubl21`) contenía 78 XSD idénticos
-  byte por byte a OASIS, por lo que no constituye verificación independiente
-  del ZIP oficial publicado por SUNAT.
+- [x] Validar con `Archivos XSD (1).zip` proporcionado localmente por el usuario
+  (SHA-256 `5cac9d9353521340fbc15d23f465a4946b004535b9ff411541c87da01694dbd5`):
+  el test `xsd` pasó para factura avanzada, exonerada, inafecta, gratuita,
+  factura con cantidad fraccionaria y notas de crédito/débito. Sus 78 esquemas
+  UBL 2.1 son idénticos byte por byte a OASIS; CI usa el paquete normativo
+  OASIS porque la descarga directa de SUNAT responde HTTP 403.
+  El ZIP XSL del 17/11/2026 incluye reglas adicionales con dependencias
+  `local:///` de SUNAT y no se ejecutó como prueba local autónoma.
 
 ### R2 — Medios
 

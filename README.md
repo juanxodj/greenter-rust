@@ -28,7 +28,11 @@ Para ejecutar las pruebas opcionales de estructura UBL con esquemas externos
 `GREENTER_UBL_XSD_DIR` al directorio `xsd` que contiene `maindoc/` y `common/`.
 Ejecuta `cargo test --all-features`; sin esa variable, el test externo se omite.
 CI descarga y verifica el SHA-256 del paquete normativo OASIS para ejecutar
-este test; no reemplaza la validación pendiente contra el ZIP oficial de SUNAT.
+este test. Para repetirlo con el paquete XSD 2.1 publicado por SUNAT, extrae
+`Archivos XSD (1).zip` fuera del repositorio y apunta
+`GREENTER_UBL_XSD_DIR` a `Archivos XSD/2.1`, que contiene `maindoc/` y
+`common/`. El ZIP XSL de SUNAT es distinto del ZIP XSD y sus hojas de
+validación necesitan recursos `local:///` que no vienen en ese ZIP.
 Los casos de exonerados, gratuitos y notas sobre boletas se contrastan con
 los [ejemplos de Greenter PHP](https://github.com/thegreenter/demo/tree/master/examples).
 Para probarlos manualmente contra SUNAT BETA se incluye
