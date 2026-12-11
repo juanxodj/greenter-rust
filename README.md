@@ -68,6 +68,14 @@ Cuando la crate se publique en crates.io, la dependencia podrá declararse así:
 greenter = "0.1"
 ```
 
+Para publicar una nueva versión en crates.io, actualiza `version` en
+`Cargo.toml`, verifica el paquete y ejecuta:
+
+```bash
+cargo package
+cargo publish
+```
+
 ## Ejemplo async
 
 ```rust
