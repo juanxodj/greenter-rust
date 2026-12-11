@@ -27,7 +27,6 @@ fn invoice() -> Invoice {
         unit_code: "NIU".into(),
         unit_price: dec!(100),
         tax_percent: dec!(18),
-        tax_code: "10".into(),
         tax_affectation: TaxAffectation::Taxed,
         product_code: None,
         gtin: None,

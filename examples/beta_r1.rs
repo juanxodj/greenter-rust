@@ -14,7 +14,6 @@ fn item(affectation: TaxAffectation) -> Item {
         unit_code: "NIU".into(),
         unit_price: dec!(100),
         tax_percent: dec!(18),
-        tax_code: affectation.code().into(),
         tax_affectation: affectation,
         product_code: None,
         gtin: None,

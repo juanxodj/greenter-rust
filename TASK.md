@@ -289,11 +289,11 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
 
 ### R3 — Menores
 
-- [ ] **Una sola fuente de verdad**:
-  - Eliminar `Item.tax_code: String`, que quedó sin uso y duplica a
+- [x] **Una sola fuente de verdad**:
+  - Eliminado `Item.tax_code: String`, que quedó sin uso y duplicaba a
     `tax_affectation`.
-  - Reutilizar `ubl::line_amounts` en `validation::line_total`, en lugar de
-    duplicar el cálculo y la lista de afectaciones gravadas.
+  - `validation::line_total` reutiliza `ubl::line_amounts`, sin duplicar el
+    cálculo ni la lista de afectaciones gravadas.
 - [ ] **Validación no evitable**: los campos públicos permiten construir un
   `Invoice` o una `Note` sin pasar por `build()`. Validar en `xml()` o en
   `Greenter::send*`, o hacer privados los campos.

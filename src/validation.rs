@@ -1,5 +1,5 @@
 use crate::{
-    catalog::{DocumentIdType, DocumentType, TaxAffectation},
+    catalog::{DocumentIdType, DocumentType},
     error::{GreenterError, Result},
     model::{Invoice, Note},
 };
@@ -143,48 +143,8 @@ fn validate_client(client_type: &DocumentIdType, number: &str) -> Result<()> {
 }
 
 fn line_total(item: &crate::model::Item) -> Decimal {
-    if matches!(
-        item.tax_affectation,
-        TaxAffectation::TaxedPrize
-            | TaxAffectation::TaxedDonation
-            | TaxAffectation::TaxedWithdrawal
-            | TaxAffectation::TaxedAdvertising
-            | TaxAffectation::TaxedBonus
-            | TaxAffectation::TaxedEmployeeDelivery
-            | TaxAffectation::ExoneratedFree
-            | TaxAffectation::UnaffectedBonus
-            | TaxAffectation::UnaffectedWithdrawal
-            | TaxAffectation::UnaffectedMedicalSamples
-            | TaxAffectation::UnaffectedCollectiveAgreement
-            | TaxAffectation::UnaffectedPrize
-            | TaxAffectation::UnaffectedAdvertising
-            | TaxAffectation::UnaffectedFree
-            | TaxAffectation::Free
-    ) {
-        return Decimal::ZERO;
-    }
-    let charges: Decimal = item.charges.iter().map(|value| value.amount).sum();
-    let discounts: Decimal = item.discounts.iter().map(|value| value.amount).sum();
-    let subtotal = item.quantity * item.unit_price + charges - discounts;
-    let tax = if matches!(
-        item.tax_affectation,
-        TaxAffectation::Taxed
-            | TaxAffectation::TaxedPrize
-            | TaxAffectation::TaxedDonation
-            | TaxAffectation::TaxedWithdrawal
-            | TaxAffectation::TaxedAdvertising
-            | TaxAffectation::TaxedBonus
-            | TaxAffectation::TaxedEmployeeDelivery
-    ) {
-        subtotal * item.tax_percent / Decimal::from(100)
-    } else {
-        Decimal::ZERO
-    };
-    subtotal
-        + tax
-        + item.isc_amount.unwrap_or_default()
-        + item.icbper_amount.unwrap_or_default()
-        + item.other_tax_amount.unwrap_or_default()
+    let line = crate::ubl::line_amounts(item);
+    line.subtotal + line.igv + line.other_taxes
 }
 
 /// Validates business rules that apply before an invoice is serialized.
@@ -305,7 +265,6 @@ mod tests {
             unit_code: "NIU".into(),
             unit_price: price,
             tax_percent: dec!(18),
-            tax_code: "10".into(),
             tax_affectation: TaxAffectation::Taxed,
             product_code: None,
             gtin: None,

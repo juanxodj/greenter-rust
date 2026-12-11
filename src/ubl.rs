@@ -58,10 +58,10 @@ fn valid_summary_id(id: &str) -> bool {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct LineAmounts {
-    subtotal: Decimal,
-    igv: Decimal,
-    other_taxes: Decimal,
+pub(crate) struct LineAmounts {
+    pub(crate) subtotal: Decimal,
+    pub(crate) igv: Decimal,
+    pub(crate) other_taxes: Decimal,
 }
 
 fn is_free(affectation: TaxAffectation) -> bool {
@@ -125,7 +125,7 @@ fn is_taxed(affectation: TaxAffectation) -> bool {
     )
 }
 
-fn line_amounts(item: &Item) -> LineAmounts {
+pub(crate) fn line_amounts(item: &Item) -> LineAmounts {
     let charges: Decimal = item.charges.iter().map(|value| rounded(value.amount)).sum();
     let discounts: Decimal = item
         .discounts

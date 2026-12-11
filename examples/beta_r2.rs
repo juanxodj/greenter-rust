@@ -19,7 +19,6 @@ fn item_for(affectation: TaxAffectation) -> Item {
         } else {
             dec!(0)
         },
-        tax_code: affectation.code().into(),
         tax_affectation: affectation,
         product_code: None,
         gtin: None,

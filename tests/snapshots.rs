@@ -32,7 +32,6 @@ fn item() -> Item {
         unit_code: "NIU".into(),
         unit_price: dec!(50),
         tax_percent: dec!(18),
-        tax_code: "10".into(),
         tax_affectation: TaxAffectation::Taxed,
         product_code: Some("SKU-001".into()),
         gtin: None,

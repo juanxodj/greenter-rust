@@ -47,7 +47,6 @@ pub struct Item {
     pub unit_code: String,
     pub unit_price: Decimal,
     pub tax_percent: Decimal,
-    pub tax_code: String,
     pub tax_affectation: TaxAffectation,
     pub product_code: Option<String>,
     pub gtin: Option<String>,

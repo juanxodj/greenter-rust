@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.1.7] - 2026-12-11
+
+- Eliminado el campo sin uso `Item.tax_code`; el código SUNAT se deriva de
+  `Item.tax_affectation`.
+- `validation::line_total` reutiliza `ubl::line_amounts`, centralizando el
+  cálculo de base, IGV y otros tributos.
+
 ## [0.1.6] - 2026-12-11
 
 - Los descuentos globales `02`/`04` y cargos `49` ajustan la base imponible,
