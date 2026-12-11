@@ -14,7 +14,7 @@ Greenter PHP, no en XML construido por ensayo y error.
 
 ## Completado
 
-- [x] Crear crate Rust `greenter` en `/Volumes/HDD/Projects/greenter`.
+- [x] Crear crate Rust `greenter` en el directorio del proyecto.
 - [x] Configurar features `async` (predeterminada) y `blocking`.
 - [x] Definir errores unificados con `thiserror`.
 - [x] Modelar empresa, cliente, ítems, factura, nota de crédito/débito y CDR.
@@ -197,8 +197,7 @@ con una prueba en BETA.
 
 ### P5 — Housekeeping
 
-- [ ] Añadir el archivo `LICENSE` (MIT, declarado en `Cargo.toml`).
-- [ ] Mover los XML firmados de prueba de la raíz a un directorio ignorado
-  (p. ej. `out/`).
-- [ ] Documentar el entorno por defecto (`Homologation`) o cambiarlo a `Beta`.
-- [ ] Corregir la ruta antigua `/Volumes/HDD/...` en la sección "Completado".
+- [x] Añadir el archivo `LICENSE` (MIT, declarado en `Cargo.toml`).
+- [x] Escribir los XML firmados de ejemplo en el directorio ignorado `out/`.
+- [x] Documentar el entorno por defecto (`Homologation`).
+- [x] Corregir la ruta antigua `/Volumes/HDD/...` en la sección "Completado".

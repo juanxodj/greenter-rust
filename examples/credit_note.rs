@@ -74,11 +74,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .build()?;
     let signed = see.signed_xml(&note)?;
+    fs::create_dir_all("out")?;
     fs::write(
         if debit {
-            "10703410001-08-FD01-1-signed.xml"
+            "out/10703410001-08-FD01-1-signed.xml"
         } else {
-            "10703410001-07-FC01-1-signed.xml"
+            "out/10703410001-07-FC01-1-signed.xml"
         },
         &signed,
     )?;

@@ -71,8 +71,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !verifier.verify_xml(&signed)? {
         return Err("la firma XML no pudo verificarse localmente".into());
     }
-    fs::write("10703410001-01-F001-1-signed.xml", &signed)?;
-    println!("XML firmado escrito en 10703410001-01-F001-1-signed.xml");
+    fs::create_dir_all("out")?;
+    fs::write("out/10703410001-01-F001-1-signed.xml", &signed)?;
+    println!("XML firmado escrito en out/10703410001-01-F001-1-signed.xml");
 
     if env::args().any(|arg| arg == "--send") {
         let runtime = tokio::runtime::Runtime::new()?;
