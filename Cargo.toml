@@ -8,7 +8,7 @@ repository = "https://github.com/juanxodj/greenter-rust"
 readme = "README.md"
 keywords = ["sunat", "peru", "electronic-invoicing", "ubl", "xml"]
 categories = ["api-bindings", "finance"]
-rust-version = "1.82"
+rust-version = "1.88"
 
 [features]
 default = ["async"]
@@ -23,14 +23,14 @@ chrono = { version = "0.4", features = ["serde"] }
 cpeforge-xmldsig = "0.2.2"
 flate2 = "1"
 openssl = "0.10"
-quick-xml = "0.37"
+quick-xml = "0.41"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 rust_decimal = { version = "1", features = ["serde", "macros"] }
 rust_decimal_macros = "1"
 thiserror = "2"
 libxml = { version = "0.3.8", optional = true }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "=9.2.3", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

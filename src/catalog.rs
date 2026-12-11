@@ -23,7 +23,7 @@ pub fn sunat_error_description(code: &str) -> Option<&'static str> {
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DocumentType {
     Invoice,
     Receipt,
@@ -32,10 +32,11 @@ pub enum DocumentType {
     PurchaseSettlement,
     Withholding,
     Perception,
+    Custom(String),
 }
 
 impl DocumentType {
-    pub const fn code(self) -> &'static str {
+    pub fn code(&self) -> &str {
         match self {
             Self::Invoice => "01",
             Self::Receipt => "03",
@@ -44,49 +45,113 @@ impl DocumentType {
             Self::PurchaseSettlement => "04",
             Self::Withholding => "20",
             Self::Perception => "40",
+            Self::Custom(code) => code,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl From<String> for DocumentType {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "01" => Self::Invoice,
+            "03" => Self::Receipt,
+            "07" => Self::CreditNote,
+            "08" => Self::DebitNote,
+            "04" => Self::PurchaseSettlement,
+            "20" => Self::Withholding,
+            "40" => Self::Perception,
+            _ => Self::Custom(value),
+        }
+    }
+}
+
+impl From<&str> for DocumentType {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DocumentIdType {
     Other,
     NationalId,
     ForeignResidentId,
     TaxId,
     Passport,
+    Custom(String),
 }
 
 impl DocumentIdType {
-    pub const fn code(self) -> &'static str {
+    pub fn code(&self) -> &str {
         match self {
             Self::Other => "0",
             Self::NationalId => "1",
             Self::ForeignResidentId => "4",
             Self::TaxId => "6",
             Self::Passport => "7",
+            Self::Custom(code) => code,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl From<String> for DocumentIdType {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "0" => Self::Other,
+            "1" => Self::NationalId,
+            "4" => Self::ForeignResidentId,
+            "6" => Self::TaxId,
+            "7" => Self::Passport,
+            _ => Self::Custom(value),
+        }
+    }
+}
+
+impl From<&str> for DocumentIdType {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OperationType {
     DomesticSale,
     Export,
     NonTaxable,
     ExportOfServices,
     FreeTransfer,
+    Custom(String),
 }
 
 impl OperationType {
-    pub const fn code(self) -> &'static str {
+    pub fn code(&self) -> &str {
         match self {
             Self::DomesticSale => "0101",
             Self::Export => "0200",
             Self::NonTaxable => "1001",
             Self::ExportOfServices => "0201",
             Self::FreeTransfer => "1002",
+            Self::Custom(code) => code,
         }
+    }
+}
+
+impl From<String> for OperationType {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "0101" => Self::DomesticSale,
+            "0200" => Self::Export,
+            "1001" => Self::NonTaxable,
+            "0201" => Self::ExportOfServices,
+            "1002" => Self::FreeTransfer,
+            _ => Self::Custom(value),
+        }
+    }
+}
+
+impl From<&str> for OperationType {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
     }
 }
 
@@ -136,7 +201,7 @@ impl TaxAffectation {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Currency {
     Pen,
     Usd,
@@ -151,10 +216,11 @@ pub enum Currency {
     MexicanPeso,
     SwissFranc,
     JapaneseYen,
+    Custom(String),
 }
 
 impl Currency {
-    pub const fn code(self) -> &'static str {
+    pub fn code(&self) -> &str {
         match self {
             Self::Pen => "PEN",
             Self::Usd => "USD",
@@ -169,11 +235,39 @@ impl Currency {
             Self::MexicanPeso => "MXN",
             Self::SwissFranc => "CHF",
             Self::JapaneseYen => "JPY",
+            Self::Custom(code) => code,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl From<String> for Currency {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "PEN" => Self::Pen,
+            "USD" => Self::Usd,
+            "EUR" => Self::Eur,
+            "BOB" => Self::Boliviano,
+            "BRL" => Self::BrazilianReal,
+            "CAD" => Self::CanadianDollar,
+            "CLP" => Self::ChileanPeso,
+            "CNY" => Self::ChineseYuan,
+            "COP" => Self::ColombianPeso,
+            "GBP" => Self::PoundSterling,
+            "MXN" => Self::MexicanPeso,
+            "CHF" => Self::SwissFranc,
+            "JPY" => Self::JapaneseYen,
+            _ => Self::Custom(value),
+        }
+    }
+}
+
+impl From<&str> for Currency {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PaymentMethod {
     AccountDeposit,
     Cash,
@@ -184,10 +278,11 @@ pub enum PaymentMethod {
     Check,
     ElectronicPayment,
     Other,
+    Custom(String),
 }
 
 impl PaymentMethod {
-    pub const fn code(self) -> &'static str {
+    pub fn code(&self) -> &str {
         match self {
             Self::AccountDeposit => "001",
             Self::Cash => "008",
@@ -198,7 +293,31 @@ impl PaymentMethod {
             Self::Check => "007",
             Self::ElectronicPayment => "009",
             Self::Other => "010",
+            Self::Custom(code) => code,
         }
+    }
+}
+
+impl From<String> for PaymentMethod {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "001" => Self::AccountDeposit,
+            "008" => Self::Cash,
+            "002" => Self::Draft,
+            "003" => Self::BankTransfer,
+            "005" => Self::DebitCard,
+            "006" => Self::CreditCard,
+            "007" => Self::Check,
+            "009" => Self::ElectronicPayment,
+            "010" => Self::Other,
+            _ => Self::Custom(value),
+        }
+    }
+}
+
+impl From<&str> for PaymentMethod {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
     }
 }
 

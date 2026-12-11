@@ -152,26 +152,30 @@ con una prueba en BETA.
 
 ### P2 — Refactor y deuda técnica
 
-- [ ] Unificar el código duplicado de `send`, `send_summary` y `get_status` (async y
-  blocking) en helpers compartidos (`build_request` / `interpret_response`).
+- [x] Unificar la interpretación de respuestas de `send`, `send_summary` y
+  `get_status` (async y blocking) en helpers compartidos.
 - [x] Reemplazar `header()` (27 argumentos) por un struct de contexto.
 - [x] Eliminar `.replace("</Invoice>", …)` y generar el cierre según la raíz UBL.
 - [x] Estructurar con `quick_xml::Writer` el ensamblado de la raíz y del
   encabezado UBL.
 - [x] Estructurar con `quick_xml::Writer` el ensamblado de las líneas UBL.
-- [ ] Reemplazar los `format!` restantes de fragmentos auxiliares por un writer
-  XML estructurado (`quick_xml::Writer`).
+- [x] Centralizar los fragmentos auxiliares mediante `write_fragment()` y
+  ensamblarlos con `quick_xml::Writer`.
 - [x] Insertar la firma en `ext:ExtensionContent` sin búsquedas de texto
   (`src/sign.rs`).
 - [x] Eliminar el `DeflateEncoder` muerto de `zip_xml` (`src/client.rs`).
 - [x] Eliminar el stub `_document_types` de `src/client.rs`.
-- [ ] `cdr_service()`: devuelve la URL de producción para todos los entornos y no
-  se usa. Implementar `getStatusCdr` (consulta de CDR) o eliminarlo.
-- [ ] Usar los catálogos tipados (`DocumentType`, `DocumentIdType`, `Currency`,
-  `OperationType`, `PaymentMethod`) en los modelos en lugar de `String`.
+- [x] Eliminar `cdr_service()`, que devolvía una URL de producción incorrecta y no
+  se utilizaba.
+- [x] Usar los catálogos tipados (`DocumentType`, `DocumentIdType`, `Currency`,
+  `OperationType`, `PaymentMethod`) en los modelos principales.
 - [x] Resolver los avisos de clippy (`format!` dentro de `format!`,
   `too_many_arguments`).
 - [x] Añadir `cargo clippy -D warnings` al CI.
+- [x] Actualizar `zip` a una versión corregida (`9.2.3`) y validar la
+  consistencia entre cabeceras locales y el directorio central al leer CDR.
+- [ ] Migrar `chrono` a `time` o `jiff`; mientras tanto, `RUSTSEC-2026-0543`
+  queda ignorado explícitamente porque no tiene una versión segura disponible.
 
 ### P3 — Validación de negocio
 

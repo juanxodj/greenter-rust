@@ -231,7 +231,13 @@ fn item_allowance_charges(item: &Item, currency: &str) -> String {
 fn payment_terms(installments: &[PaymentInstallment], currency: &str) -> String {
     installments.iter().enumerate().map(|(index, installment)| format!(
         "<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Cuota{:03}</cbc:PaymentMeansID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount>{}</cac:PaymentTerms>",
-        index + 1, e(installment.currency.as_deref().unwrap_or(currency)), money(installment.amount),
+        index + 1,
+        e(installment
+            .currency
+            .as_ref()
+            .map(|value| value.code())
+            .unwrap_or(currency)),
+        money(installment.amount),
         installment.due_date.map(|date| format!("<cbc:PaymentDueDate>{date}</cbc:PaymentDueDate>")).unwrap_or_default()
     )).collect()
 }
@@ -271,7 +277,7 @@ fn payment_extras(
 ) -> String {
     let means = means.map(|value| format!(
         "<cac:PaymentMeans><cbc:PaymentMeansCode>{}</cbc:PaymentMeansCode>{}</cac:PaymentMeans>",
-        e(&value.code),
+        e(value.code.code()),
         value.authorization.as_ref().map(|id| format!("<cbc:PaymentID>{}</cbc:PaymentID>", e(id))).unwrap_or_default()
     )).unwrap_or_default();
     let detraccion = detraccion.map(|value| format!(
@@ -307,7 +313,7 @@ fn delivery_extras(
         .unwrap_or_default();
     let agent = agent.map(|value| format!(
         "<cac:AgentParty><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification></cac:AgentParty>",
-        e(&value.document_type), e(&value.document_number)
+        e(value.document_type.code()), e(&value.document_number)
     )).unwrap_or_default();
     format!("{delivery}{incoterm}{agent}")
 }
@@ -344,8 +350,8 @@ fn party(company: &crate::model::Company) -> String {
 }
 fn client_party(client: &crate::model::Client) -> String {
     format!("<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName><cbc:CompanyID schemeID=\"{}\">{}</cbc:CompanyID></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>",
-        e(&client.document_type), e(&client.document_number),
-        e(&client.name), e(&client.name), e(&client.document_type), e(&client.document_number))
+        e(client.document_type.code()), e(&client.document_number),
+        e(&client.name), e(&client.name), e(client.document_type.code()), e(&client.document_number))
 }
 fn line_xml(
     index: usize,
@@ -720,7 +726,12 @@ impl Document for Invoice {
         &self.id
     }
     fn filename(&self) -> String {
-        format!("{}-{}-{}", self.company.ruc, self.document_type, self.id)
+        format!(
+            "{}-{}-{}",
+            self.company.ruc,
+            self.document_type.code(),
+            self.id
+        )
     }
     fn xml(&self) -> Result<String> {
         let date = self.issue_date.format("%Y-%m-%d").to_string();
@@ -729,10 +740,10 @@ impl Document for Invoice {
             date: &date,
             company: &self.company,
             client: &self.client,
-            currency: &self.currency,
+            currency: self.currency.code(),
             items: &self.items,
-            document_type: &self.document_type,
-            operation_type: &self.operation_type,
+            document_type: self.document_type.code(),
+            operation_type: self.operation_type.code(),
             issue_time: self.issue_time.as_deref(),
             due_date: self
                 .due_date
@@ -781,10 +792,10 @@ impl Document for Note {
             date: &date,
             company: &self.company,
             client: &self.client,
-            currency: &self.currency,
+            currency: self.currency.code(),
             items: &self.items,
             document_type: code,
-            operation_type: &self.operation_type,
+            operation_type: self.operation_type.code(),
             issue_time: self.issue_time.as_deref(),
             due_date: None,
             legends: &self.legends,
@@ -818,7 +829,7 @@ impl Document for Voided {
     fn xml(&self) -> Result<String> {
         let details = self.details.iter().enumerate().map(|(index, detail)| format!(
             "<sac:VoidedDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><sac:DocumentSerialID>{}</sac:DocumentSerialID><sac:DocumentNumberID>{}</sac:DocumentNumberID><sac:VoidReasonDescription>{}</sac:VoidReasonDescription></sac:VoidedDocumentsLine>",
-            index + 1, e(&detail.document_type), e(&detail.serie), detail.correlativo, e(&detail.reason)
+            index + 1, e(detail.document_type.code()), e(&detail.serie), detail.correlativo, e(&detail.reason)
         )).collect::<String>();
         let document_id = format!("RA-{}", self.xml_id);
         Ok(format!(
@@ -843,11 +854,11 @@ impl Document for Summary {
     fn xml(&self) -> Result<String> {
         let details = self.details.iter().enumerate().map(|(index, detail)| {
             let customer = match (&detail.customer_document_number, &detail.customer_document_type) {
-                (Some(number), Some(kind)) => format!("<cac:AccountingCustomerParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>{}</cbc:AdditionalAccountID>{}</cac:AccountingCustomerParty>", e(number), e(kind), detail.customer_name.as_ref().map(|name| format!("<cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party>", e(name))).unwrap_or_default()),
+                (Some(number), Some(kind)) => format!("<cac:AccountingCustomerParty><cbc:CustomerAssignedAccountID>{}</cbc:CustomerAssignedAccountID><cbc:AdditionalAccountID>{}</cbc:AdditionalAccountID>{}</cac:AccountingCustomerParty>", e(number), e(kind.code()), detail.customer_name.as_ref().map(|name| format!("<cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party>", e(name))).unwrap_or_default()),
                 _ => String::new(),
             };
             format!("<sac:SummaryDocumentsLine><cbc:LineID>{}</cbc:LineID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><cbc:ID>{}</cbc:ID>{}<cac:Status><cbc:ConditionCode>{}</cbc:ConditionCode></cac:Status><sac:TotalAmount currencyID=\"{}\">{:.2}</sac:TotalAmount><sac:BillingPayment><cbc:PaidAmount currencyID=\"{}\">{:.2}</cbc:PaidAmount><cbc:InstructionID>01</cbc:InstructionID></sac:BillingPayment><cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{:.2}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{:.2}</cbc:TaxAmount><cac:TaxCategory><cbc:Percent>{:.2}</cbc:Percent><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal></sac:SummaryDocumentsLine>",
-                index + 1, e(&detail.document_type), e(&detail.id), customer, e(&detail.status), e(&self.currency), detail.total, e(&self.currency), detail.taxable, e(&self.currency), detail.igv, e(&self.currency), detail.igv, detail.igv_percent)
+                 index + 1, e(detail.document_type.code()), e(&detail.id), customer, e(&detail.status), e(self.currency.code()), detail.total, e(self.currency.code()), detail.taxable, e(self.currency.code()), detail.igv, e(self.currency.code()), detail.igv, detail.igv_percent)
         }).collect::<String>();
         let document_id = format!("RC-{}", self.xml_id);
         Ok(format!(

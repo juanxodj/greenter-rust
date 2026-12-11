@@ -2,7 +2,10 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::catalog::{CreditNoteReason, DebitNoteReason, TaxAffectation};
+use crate::catalog::{
+    CreditNoteReason, Currency, DebitNoteReason, DocumentIdType, DocumentType, OperationType,
+    PaymentMethod, TaxAffectation,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Company {
@@ -25,7 +28,7 @@ pub struct Address {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Client {
-    pub document_type: String,
+    pub document_type: DocumentIdType,
     pub document_number: String,
     pub name: String,
     pub address: Option<Address>,
@@ -33,7 +36,7 @@ pub struct Client {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Agent {
-    pub document_type: String,
+    pub document_type: DocumentIdType,
     pub document_number: String,
 }
 
@@ -103,7 +106,7 @@ pub struct AllowanceCharge {
 pub struct PaymentInstallment {
     pub amount: Decimal,
     pub due_date: Option<NaiveDate>,
-    pub currency: Option<String>,
+    pub currency: Option<Currency>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,7 +130,7 @@ pub struct DespatchReference {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaymentMeans {
-    pub code: String,
+    pub code: PaymentMethod,
     pub authorization: Option<String>,
 }
 
@@ -160,13 +163,13 @@ pub struct Retention {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Invoice {
     pub id: String,
-    pub document_type: String,
+    pub document_type: DocumentType,
     pub issue_date: NaiveDate,
-    pub currency: String,
+    pub currency: Currency,
     pub company: Company,
     pub client: Client,
     pub items: Vec<Item>,
-    pub operation_type: String,
+    pub operation_type: OperationType,
     pub issue_time: Option<String>,
     pub due_date: Option<NaiveDate>,
     pub legends: Vec<Legend>,
@@ -197,13 +200,13 @@ impl Invoice {
         InvoiceBuilder {
             invoice: Self {
                 id: id.into(),
-                document_type: "01".into(),
+                document_type: DocumentType::Invoice,
                 issue_date,
-                currency: "PEN".into(),
+                currency: Currency::Pen,
                 company,
                 client,
                 items: vec![],
-                operation_type: "0101".into(),
+                operation_type: OperationType::DomesticSale,
                 issue_time: None,
                 due_date: None,
                 legends: vec![],
@@ -231,12 +234,12 @@ pub struct InvoiceBuilder {
     invoice: Invoice,
 }
 impl InvoiceBuilder {
-    pub fn currency(mut self, value: impl Into<String>) -> Self {
-        self.invoice.currency = value.into();
+    pub fn currency(mut self, value: Currency) -> Self {
+        self.invoice.currency = value;
         self
     }
-    pub fn document_type(mut self, value: impl Into<String>) -> Self {
-        self.invoice.document_type = value.into();
+    pub fn document_type(mut self, value: DocumentType) -> Self {
+        self.invoice.document_type = value;
         self
     }
     pub fn boleta(mut self) -> Self {
@@ -247,8 +250,8 @@ impl InvoiceBuilder {
         self.invoice.items.push(item);
         self
     }
-    pub fn operation_type(mut self, value: impl Into<String>) -> Self {
-        self.invoice.operation_type = value.into();
+    pub fn operation_type(mut self, value: OperationType) -> Self {
+        self.invoice.operation_type = value;
         self
     }
     pub fn issue_time(mut self, value: impl Into<String>) -> Self {
@@ -340,7 +343,7 @@ impl InvoiceBuilder {
 pub struct Note {
     pub id: String,
     pub issue_date: NaiveDate,
-    pub currency: String,
+    pub currency: Currency,
     pub company: Company,
     pub client: Client,
     pub items: Vec<Item>,
@@ -349,7 +352,7 @@ pub struct Note {
     pub reference_type: String,
     pub reason_code: NoteReason,
     pub reason: String,
-    pub operation_type: String,
+    pub operation_type: OperationType,
     pub issue_time: Option<String>,
     pub legends: Vec<Legend>,
     pub observation: Option<String>,
@@ -382,7 +385,7 @@ impl Note {
             note: Self {
                 id: id.into(),
                 issue_date,
-                currency: "PEN".into(),
+                currency: Currency::Pen,
                 company,
                 client,
                 items: vec![],
@@ -394,7 +397,7 @@ impl Note {
                     NoteKind::Debit => NoteReason::Debit(DebitNoteReason::Interest),
                 },
                 reason: String::new(),
-                operation_type: "0101".into(),
+                operation_type: OperationType::DomesticSale,
                 issue_time: None,
                 legends: vec![],
                 observation: None,
@@ -420,8 +423,8 @@ pub struct NoteBuilder {
     note: Note,
 }
 impl NoteBuilder {
-    pub fn currency(mut self, value: impl Into<String>) -> Self {
-        self.note.currency = value.into();
+    pub fn currency(mut self, value: Currency) -> Self {
+        self.note.currency = value;
         self
     }
     pub fn reference_type(mut self, value: impl Into<String>) -> Self {
@@ -450,8 +453,8 @@ impl NoteBuilder {
         self.note.items.push(item);
         self
     }
-    pub fn operation_type(mut self, value: impl Into<String>) -> Self {
-        self.note.operation_type = value.into();
+    pub fn operation_type(mut self, value: OperationType) -> Self {
+        self.note.operation_type = value;
         self
     }
     pub fn issue_time(mut self, value: impl Into<String>) -> Self {
@@ -560,7 +563,7 @@ pub struct CdrResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoidedDetail {
-    pub document_type: String,
+    pub document_type: DocumentType,
     pub serie: String,
     pub correlativo: u64,
     pub reason: String,
@@ -577,9 +580,9 @@ pub struct Voided {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SummaryDetail {
-    pub document_type: String,
+    pub document_type: DocumentType,
     pub id: String,
-    pub customer_document_type: Option<String>,
+    pub customer_document_type: Option<DocumentIdType>,
     pub customer_document_number: Option<String>,
     pub customer_name: Option<String>,
     pub status: String,
@@ -594,7 +597,7 @@ pub struct Summary {
     pub xml_id: String,
     pub generation_date: NaiveDate,
     pub summary_date: NaiveDate,
-    pub currency: String,
+    pub currency: Currency,
     pub company: Company,
     pub details: Vec<SummaryDetail>,
 }

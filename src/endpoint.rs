@@ -13,7 +13,4 @@ impl SunatEnvironment {
             Self::Production => "https://e-factura.sunat.gob.pe/ol-ti-itcpfegem/billService",
         }
     }
-    pub const fn cdr_service(self) -> &'static str {
-        "https://e-factura.sunat.gob.pe/ol-it-wsconscpegem/billConsultService"
-    }
 }

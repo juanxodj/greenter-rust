@@ -11,9 +11,10 @@ pub fn read_cdr_zip(encoded: &str) -> Result<CdrResponse> {
         .decode(encoded)
         .map_err(|e| GreenterError::Cdr(e.to_string()))?;
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))?;
+    archive.validate_header_consistency()?;
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        if file.name().to_ascii_lowercase().ends_with(".xml") {
+        if file.name()?.to_ascii_lowercase().ends_with(".xml") {
             let mut xml = String::new();
             file.read_to_string(&mut xml)?;
             return parse_cdr(&xml);
