@@ -1,74 +1,217 @@
-# greenter
+# greenter-rust
 
-Rust library for electronic invoicing with SUNAT Peru. The current implementation
-contains the core invoice/credit-note/debit-note flow:
+Crate de Rust para emisión electrónica hacia SUNAT Perú, inspirada en
+[Greenter PHP](https://github.com/thegreenter/greenter).
 
-1. Build a UBL 2.1 document.
-2. Sign it with XMLDSig using an RSA private key.
-3. Package it as ZIP and send `sendBill` over SOAP.
-4. Decode and parse the returned CDR.
+Soporta:
 
-The default endpoint is SUNAT **homologación**. Credentials are never stored in
-the source code; provide them at runtime.
+- Facturas (`01`).
+- Boletas (`03`).
+- Notas de crédito (`07`).
+- Notas de débito (`08`).
+- Bajas (`RA`).
+- Resúmenes diarios (`RC`).
+- Firma XMLDSig SUNAT.
+- Certificados PEM y PFX/PKCS#12.
+- Envío SOAP async y API blocking.
+- Consulta de tickets y procesamiento de CDR.
 
-## Certificate formats
+> El endpoint predeterminado es homologación. Nunca incluyas credenciales SOL,
+> certificados ni contraseñas en el código fuente.
 
-Both PEM (private key and certificate in the same PEM input) and PFX/PKCS#12 are
-supported:
+## Reutilizarla en otro proyecto Rust
+
+Rust utiliza **Cargo** para gestionar dependencias. Cargo cumple una función
+similar a Composer en PHP:
+
+| PHP / Composer | Rust / Cargo |
+|---|---|
+| `composer.json` | `Cargo.toml` |
+| `composer install` | `cargo build` |
+| `composer update` | `cargo update` |
+| `vendor/` | `target/` y el registro de Cargo |
+| Packagist | crates.io o un repositorio Git |
+
+### Dependencia desde GitHub
+
+En el `Cargo.toml` de tu aplicación agrega:
+
+```toml
+[dependencies]
+greenter = { git = "https://github.com/juanxodj/greenter-rust.git", branch = "master" }
+```
+
+También puedes usar SSH:
+
+```toml
+[dependencies]
+greenter = { git = "ssh://git@github.com/juanxodj/greenter-rust.git", branch = "master" }
+```
+
+Después ejecuta:
+
+```bash
+cargo build
+```
+
+Cargo descargará la crate, resolverá sus dependencias y generará `Cargo.lock`.
+Para actualizar una dependencia Git:
+
+```bash
+cargo update -p greenter
+```
+
+Cuando la crate se publique en crates.io, la dependencia podrá declararse así:
+
+```toml
+[dependencies]
+greenter = "0.1"
+```
+
+## Ejemplo async
 
 ```rust
-use greenter::{Certificate, Greenter, SunatEnvironment};
+use chrono::NaiveDate;
+use greenter::{
+    Address, Client, Company, Greenter, Invoice, Item, SunatEnvironment,
+};
 
-let pem = std::fs::read("certificate.pem")?;
-let see = Greenter::builder()
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let pfx = std::fs::read("certificado.pfx")?;
+
+    let documento = Invoice::builder(
+        "F001-1",
+        NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
+        Company {
+            ruc: "20000000001".into(),
+            name: "EMPRESA DEMO S.A.C.".into(),
+            address: Some(Address {
+                ubigeo: Some("150101".into()),
+                street: "AV. DEMO 123".into(),
+                city: Some("LIMA".into()),
+                country_subdivision: Some("LIMA".into()),
+                country: "PE".into(),
+            }),
+        },
+        Client {
+            document_type: "6".into(),
+            document_number: "20000000001".into(),
+            name: "CLIENTE DEMO".into(),
+            address: None,
+        },
+    )
+    .add_item(Item {
+        description: "Servicio de demostración".into(),
+        quantity: 1.0,
+        unit_code: "NIU".into(),
+        unit_price: 100.0,
+        tax_percent: 18.0,
+        tax_code: "10".into(),
+    })
+    .build()?;
+
+    let sunat = Greenter::builder()
+        .environment(SunatEnvironment::Beta)
+        .pfx(&pfx, "contraseña-del-pfx")?
+        .clave_sol("20000000001", "MODDATOS", "moddatos")
+        .build()?;
+
+    let resultado = sunat.send(&documento).await?;
+    println!("Aceptado: {}", resultado.success);
+    Ok(())
+}
+```
+
+Para usar una boleta:
+
+```rust
+let boleta = Invoice::builder(id, fecha, empresa, cliente)
+    .boleta()
+    .add_item(item)
+    .build()?;
+```
+
+`send()` firma el XML, lo comprime en ZIP, lo codifica en Base64, lo envía por
+SOAP y procesa el CDR de SUNAT.
+
+## Certificados
+
+Se admiten certificados PEM y PFX/PKCS#12:
+
+```rust
+let pem = std::fs::read("certificado.pem")?;
+let sunat = Greenter::builder()
     .environment(SunatEnvironment::Homologation)
     .pem(&pem)?
     .clave_sol("20000000001", "MODDATOS", "moddatos")
     .build()?;
 ```
 
-For PFX:
-
 ```rust
-let pfx = std::fs::read("certificate.pfx")?;
-let see = Greenter::builder()
-    .pfx(&pfx, "certificate-password")?
+let pfx = std::fs::read("certificado.pfx")?;
+let sunat = Greenter::builder()
+    .environment(SunatEnvironment::Homologation)
+    .pfx(&pfx, "contraseña")?
     .clave_sol("20000000001", "MODDATOS", "moddatos")
     .build()?;
 ```
 
-`send()` is asynchronous. Enable the `blocking` feature and use
-`send_blocking()` for synchronous applications.
+## Bajas y resúmenes diarios
 
-## Important
+Ambos documentos se envían mediante `send_summary()` y devuelven un ticket:
 
-The XML signature path is deliberately isolated in `sign`. Before production
-use, validate the generated signature and complete XML canonicalization/XSD
-conformance tests against SUNAT fixtures and a real homologación certificate.
-The service must not be used with production credentials until that validation
-has been completed.
+```rust
+let resultado = sunat.send_summary(&documento).await?;
 
-
-## Daily summaries, voided documents and XML validation
-
-`send_summary()` submits a daily summary or voided document and returns a
-SUNAT ticket. Use `get_status(ticket)` to retrieve its processing status.
-
-The optional `validate-xml` feature validates XML well-formedness and the
-minimum SUNAT UBL structure before signing:
-
-```toml
-greenter = { version = "0.1", features = ["validate-xml"] }
+if let Some(ticket) = resultado.ticket {
+    let estado = sunat.get_status(&ticket).await?;
+    println!("Estado: {:?}", estado.code);
+}
 ```
 
-Development checks:
+Consulta los ejemplos completos en `examples/summary.rs` y
+`examples/voided.rs`.
 
-```text
+## API blocking
+
+Activa la feature `blocking`:
+
+```toml
+[dependencies]
+greenter = {
+    git = "https://github.com/juanxodj/greenter-rust.git",
+    branch = "master",
+    features = ["blocking"]
+}
+```
+
+La API síncrona está disponible mediante los métodos `send_blocking()` y
+`send_summary_blocking()`.
+
+## Validación XML opcional
+
+Para validar que el XML esté bien formado y tenga la estructura UBL mínima antes
+de firmarlo:
+
+```toml
+[dependencies]
+greenter = {
+    git = "https://github.com/juanxodj/greenter-rust.git",
+    branch = "master",
+    features = ["validate-xml"]
+}
+```
+
+## Desarrollo
+
+```bash
 cargo fmt --all -- --check
 cargo check --all-targets --all-features
 cargo test --all-features
 cargo deny check
 ```
 
-BETA examples require runtime credentials and certificate variables; no
-certificate or production credential is committed to the repository.
+Los ejemplos BETA requieren certificado y credenciales configurados en tiempo
+de ejecución. No se deben usar credenciales reales en tests ni subir
+certificados al repositorio.
