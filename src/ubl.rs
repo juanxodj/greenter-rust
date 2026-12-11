@@ -2,7 +2,8 @@ use crate::{
     error::Result,
     model::{
         AllowanceCharge, DespatchReference, Detraccion, DocumentReference, Invoice, Item, Legend,
-        Note, PaymentInstallment, PaymentMeans, Perception, PrepaidPayment, Summary, Voided,
+        Note, PaymentInstallment, PaymentMeans, Perception, PrepaidPayment, Retention, Summary,
+        Voided,
     },
 };
 use quick_xml::escape::escape;
@@ -102,6 +103,7 @@ fn payment_extras(
     means: Option<&PaymentMeans>,
     detraccion: Option<&Detraccion>,
     perception: Option<&Perception>,
+    retention: Option<&Retention>,
     currency: &str,
 ) -> String {
     let means = means.map(|value| format!(
@@ -117,7 +119,11 @@ fn payment_extras(
         "<cac:PaymentTerms><cbc:ID>Percepcion</cbc:ID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms><cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:AllowanceChargeReasonCode>{}</cbc:AllowanceChargeReasonCode><cbc:MultiplierFactorNumeric>{:.5}</cbc:MultiplierFactorNumeric><cbc:Amount currencyID=\"{}\">{}</cbc:Amount><cbc:BaseAmount currencyID=\"{}\">{}</cbc:BaseAmount></cac:AllowanceCharge>",
         e(currency), money(value.total_amount), e(&value.regime_code), value.percent, e(currency), money(value.amount), e(currency), money(value.base_amount)
     )).unwrap_or_default();
-    format!("{means}{detraccion}{perception}")
+    let retention = retention.map(|value| format!(
+        "<cac:PaymentTerms><cbc:ID>Retencion</cbc:ID><cbc:PaymentPercent>{:.2}</cbc:PaymentPercent><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms><cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReasonCode>{}</cbc:AllowanceChargeReasonCode><cbc:MultiplierFactorNumeric>{:.5}</cbc:MultiplierFactorNumeric><cbc:Amount currencyID=\"{}\">{}</cbc:Amount><cbc:BaseAmount currencyID=\"{}\">{}</cbc:BaseAmount></cac:AllowanceCharge>",
+        value.percent, e(currency), money(value.amount), e(&value.regime_code), value.percent, e(currency), money(value.amount), e(currency), money(value.base_amount)
+    )).unwrap_or_default();
+    format!("{means}{detraccion}{perception}{retention}")
 }
 fn party(company: &crate::model::Company) -> String {
     let address = company.address.as_ref().map(|a| format!(
@@ -149,13 +155,19 @@ fn lines(items: &[Item], line_tag: &str, quantity_tag: &str, currency: &str) -> 
             attribute.value.as_ref().map(|value| format!("<cbc:Value>{}</cbc:Value>", e(value))).unwrap_or_default()
         )).collect::<String>();
         let item_adjustments = item_allowance_charges(i, currency);
-        let line = format!("<cac:{line_tag}><cbc:ID>{}</cbc:ID><cbc:{quantity_tag} unitCode=\"{}\">{}</cbc:{quantity_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount><cbc:PriceTypeCode>01</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference>{}<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:Item><cbc:Description>{}</cbc:Description>{}<cac:ClassifiedTaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory>{}</cac:Item><cac:Price><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount></cac:Price></cac:{line_tag}>",
+        let item_other_taxes = format!(
+            "{}{}{}",
+            i.isc_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>2000</cbc:ID><cbc:Name>ISC</cbc:Name><cbc:TaxTypeCode>EXC</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default(),
+            i.icbper_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>7152</cbc:ID><cbc:Name>ICBPER</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default(),
+            i.other_tax_amount.map(|amount| format!("<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>9999</cbc:ID><cbc:Name>OTROS</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>", e(currency), money(amount))).unwrap_or_default()
+        );
+        let line = format!("<cac:{line_tag}><cbc:ID>{}</cbc:ID><cbc:{quantity_tag} unitCode=\"{}\">{}</cbc:{quantity_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount><cbc:PriceTypeCode>01</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference>{}<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>{}</cac:TaxTotal><cac:Item><cbc:Description>{}</cbc:Description>{}<cac:ClassifiedTaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory>{}</cac:Item><cac:Price><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount></cac:Price></cac:{line_tag}>",
               n + 1, e(&i.unit_code), money(i.quantity),
              e(currency), money(line_total), e(currency), money(unit_price_with_tax),
              item_adjustments, e(currency), money(line_tax), e(currency), money(line_total),
              e(currency), money(line_tax), e(&i.tax_code), money(i.tax_percent),
              e(&i.description), product_identification, e(&i.tax_code),
-              money(i.tax_percent), attributes, e(currency), money(i.unit_price));
+              money(i.tax_percent), item_other_taxes, attributes, e(currency), money(i.unit_price));
         line
     }).collect()
 }
@@ -182,6 +194,7 @@ fn header(
     payment_means: Option<&PaymentMeans>,
     detraccion: Option<&Detraccion>,
     perception: Option<&Perception>,
+    retention: Option<&Retention>,
     extra: &str,
 ) -> String {
     let (subtotal, tax) = total(items);
@@ -251,7 +264,8 @@ fn header(
     } else {
         payment_terms(installments, currency)
     };
-    let payment_details = payment_extras(payment_means, detraccion, perception, currency);
+    let payment_details =
+        payment_extras(payment_means, detraccion, perception, retention, currency);
     let optional = format!(
         "{}{}{}{}",
         issue_time
@@ -346,6 +360,7 @@ impl Document for Invoice {
             self.payment_means.as_ref(),
             self.detraccion.as_ref(),
             self.perception.as_ref(),
+            self.retention.as_ref(),
             "",
         ))
     }
@@ -392,6 +407,7 @@ impl Document for Note {
             self.payment_means.as_ref(),
             self.detraccion.as_ref(),
             self.perception.as_ref(),
+            self.retention.as_ref(),
             &extra,
         ))
     }

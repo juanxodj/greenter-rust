@@ -54,6 +54,7 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Validar en SUNAT BETA una factura con campos avanzados:
   `10703410001-01-F001-2`, CDR `0`, aceptada.
 - [x] Añadir catálogos tipados para comprobantes, operaciones y afectación IGV.
+- [x] Añadir retención y subtotales de ISC, ICBPER y otros tributos por línea.
 - [x] Preparar metadatos y empaquetado para crates.io.
 - [x] Diferenciar `Invoice`, `CreditNote` y `DebitNote` en raíz, líneas,
   cantidades y total monetario.

@@ -122,6 +122,14 @@ pub struct Perception {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Retention {
+    pub regime_code: String,
+    pub percent: f64,
+    pub base_amount: f64,
+    pub amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Invoice {
     pub id: String,
     pub document_type: String,
@@ -145,6 +153,7 @@ pub struct Invoice {
     pub payment_means: Option<PaymentMeans>,
     pub detraccion: Option<Detraccion>,
     pub perception: Option<Perception>,
+    pub retention: Option<Retention>,
 }
 
 impl Invoice {
@@ -178,6 +187,7 @@ impl Invoice {
                 payment_means: None,
                 detraccion: None,
                 perception: None,
+                retention: None,
             },
         }
     }
@@ -266,6 +276,10 @@ impl InvoiceBuilder {
         self.invoice.perception = Some(value);
         self
     }
+    pub fn retention(mut self, value: Retention) -> Self {
+        self.invoice.retention = Some(value);
+        self
+    }
     pub fn build(self) -> crate::error::Result<Invoice> {
         if self.invoice.items.is_empty() {
             return Err(crate::error::GreenterError::Validation(
@@ -302,6 +316,7 @@ pub struct Note {
     pub payment_means: Option<PaymentMeans>,
     pub detraccion: Option<Detraccion>,
     pub perception: Option<Perception>,
+    pub retention: Option<Retention>,
 }
 
 impl Note {
@@ -339,6 +354,7 @@ impl Note {
                 payment_means: None,
                 detraccion: None,
                 perception: None,
+                retention: None,
             },
         }
     }
@@ -420,6 +436,10 @@ impl NoteBuilder {
     }
     pub fn perception(mut self, value: Perception) -> Self {
         self.note.perception = Some(value);
+        self
+    }
+    pub fn retention(mut self, value: Retention) -> Self {
+        self.note.retention = Some(value);
         self
     }
     pub fn build(self) -> crate::error::Result<Note> {

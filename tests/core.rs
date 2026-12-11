@@ -3,6 +3,7 @@ use greenter::cdr::parse_cdr;
 use greenter::{
     AllowanceCharge, Client, Company, DespatchReference, Detraccion, Document, DocumentReference,
     Invoice, Item, Note, NoteKind, PaymentInstallment, PaymentMeans, Perception, PrepaidPayment,
+    Retention,
 };
 
 #[test]
@@ -212,6 +213,24 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     assert!(advanced_xml.contains("<cbc:PaymentMeansCode>001</cbc:PaymentMeansCode>"));
     assert!(advanced_xml.contains("<cbc:ID>Detraccion</cbc:ID>"));
     assert!(advanced_xml.contains("<cbc:ID>Percepcion</cbc:ID>"));
+
+    let retained = Invoice::builder(
+        "F001-5",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        parties().0,
+        parties().1,
+    )
+    .retention(Retention {
+        regime_code: "01".into(),
+        percent: 3.0,
+        base_amount: 100.0,
+        amount: 3.0,
+    })
+    .add_item(item())
+    .build()
+    .unwrap();
+    let retained_xml = retained.xml().unwrap();
+    assert!(retained_xml.contains("<cbc:ID>Retencion</cbc:ID>"));
 
     let receipt = Invoice::builder(
         "B001-1",
