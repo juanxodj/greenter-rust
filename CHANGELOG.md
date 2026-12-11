@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [Unreleased]
+
+- Reexporta `Date` y el macro `dec!` para que el ejemplo principal no requiera
+  dependencias adicionales.
+- El ejemplo del README y el doctest de `lib.rs` compilan en CI; se añadió la
+  nota de migración a `0.2`.
+- CI verifica el MSRV declarado (`1.88`) y usa `actions/checkout@v5`.
+
 ## [0.2.1] - 2026-12-11
 
 - Unifica los subtotales `9996` de operaciones gratuitas para no repetir el
