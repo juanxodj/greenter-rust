@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use greenter::{Company, Greenter, SunatEnvironment, Voided, VoidedDetail};
 use std::{env, fs};
 
@@ -8,8 +7,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }))?;
     let document = Voided {
         xml_id: "20261211-1".into(),
-        generation_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        communication_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        generation_date: jiff::civil::date(2026, 12, 11),
+        communication_date: jiff::civil::date(2026, 12, 11),
         company: Company {
             ruc: "10703410001".into(),
             name: "TU EMPRESA S.A.".into(),

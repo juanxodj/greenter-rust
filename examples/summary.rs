@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use greenter::{
     Company, DocumentReference, Greenter, Summary, SummaryDetail, SummaryFree, SunatEnvironment,
 };
@@ -40,8 +39,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut summary = Summary {
         xml_id: env::var("GREENTER_SUMMARY_ID").unwrap_or_else(|_| "20261211-2".into()),
-        generation_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        summary_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        generation_date: jiff::civil::date(2026, 12, 11),
+        summary_date: jiff::civil::date(2026, 12, 11),
         currency: "PEN".into(),
         company,
         details: vec![detail.clone()],

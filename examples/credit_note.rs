@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use greenter::{
     Address, Client, Company, Greenter, Item, Note, NoteKind, SunatEnvironment, TaxAffectation,
 };
@@ -33,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let note = Note::builder(
         if debit { "FD01-1" } else { "FC01-1" },
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         company,
         client,
         if debit {

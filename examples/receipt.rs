@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use greenter::{
     Address, Client, Company, Greenter, Invoice, Item, SunatEnvironment, TaxAffectation,
 };
@@ -11,7 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }))?;
     let invoice = Invoice::builder(
         "B001-1",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         Company {
             ruc: "10703410001".into(),
             name: "TU EMPRESA S.A.".into(),

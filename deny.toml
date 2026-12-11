@@ -1,10 +1,6 @@
 [advisories]
 version = 2
-ignore = [
-    # chrono is currently required by the public model API and has no safe
-    # maintained release; track migration to time/jiff separately.
-    "RUSTSEC-2026-0543",
-]
+ignore = []
 
 [licenses]
 version = 2

@@ -1,11 +1,10 @@
-use chrono::NaiveDate;
 use greenter::{Certificate, Client, Company, Document, Invoice, Item, TaxAffectation};
 use rust_decimal_macros::dec;
 
 fn invoice() -> Invoice {
     Invoice::builder(
         "F001-1",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         Company {
             ruc: "10703410001".into(),
             name: "EMISOR DEMO".into(),

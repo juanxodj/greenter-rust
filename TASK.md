@@ -174,14 +174,8 @@ con una prueba en BETA.
 - [x] Añadir `cargo clippy -D warnings` al CI.
 - [x] Actualizar `zip` a una versión corregida (`9.2.3`) y validar la
   consistencia entre cabeceras locales y el directorio central al leer CDR.
-- [ ] Migrar `chrono` a `time` o `jiff`; mientras tanto, `RUSTSEC-2026-0543`
-  queda ignorado explícitamente porque no tiene una versión segura disponible.
-  Evaluado para `0.1.8`: `NaiveDate` es parte de los campos públicos de
-  `Invoice`, `Note`, `Summary` y `Voided`, y de los constructores y vencimientos.
-  Sustituirlo por `time::Date` o `jiff::civil::Date` rompe las firmas públicas
-  y los literales de estructura de los usuarios. Planificar la migración
-  y sus tests de serialización/XML en una versión con cambio de API aparte;
-  no quitar el ignore de `deny.toml` antes de eliminar `chrono` del árbol.
+- [x] Migrar `chrono` a `jiff`: los modelos públicos usan
+  `jiff::civil::Date`; `RUSTSEC-2026-0543` ya no se ignora en `deny.toml`.
 
 ### P3 — Validación de negocio
 
@@ -307,5 +301,6 @@ validarse en BETA con ítems no gravados, gratuitos y notas sobre boletas.
 - [x] **Tope de S/700 por moneda**: se compara el total con 700 solo para
   boletas en PEN. No se aplica el umbral en otras monedas sin un tipo de
   cambio; tests cubren PEN (700 y 700.01), USD y EUR.
-- [ ] **Migrar de `chrono` a `time` o `jiff`** y quitar `RUSTSEC-2026-0543` de
-  `deny.toml` (también figura en P2).
+- [x] **Migrar de `chrono` a `jiff`**: `NaiveDate` se sustituyó por
+  `jiff::civil::Date` en los modelos públicos y `RUSTSEC-2026-0543` se
+  eliminó de `deny.toml`.

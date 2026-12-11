@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.2.0] - 2026-12-11
+
+- **Cambio incompatible**: las fechas públicas pasan de `chrono::NaiveDate`
+  a `jiff::civil::Date` en `Invoice`, `Note`, `Summary`, `Voided` y sus
+  builders. `jiff::civil::date(2026, 12, 11)` construye una fecha.
+- Eliminado `chrono`; `RUSTSEC-2026-0543` ya no se ignora en `deny.toml`.
+
 ## [0.1.8] - 2026-12-11
 
 - Facturas y notas se validan también en `xml()`, incluso si se modificaron

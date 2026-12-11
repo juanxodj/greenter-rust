@@ -247,7 +247,6 @@ mod tests {
         model::{Client, Company, Invoice, Item, Note, NoteKind},
         ubl::Document,
     };
-    use chrono::NaiveDate;
     use rust_decimal_macros::dec;
 
     fn company() -> Company {
@@ -306,7 +305,7 @@ mod tests {
     fn rejects_inconsistent_invoice_series() {
         let invoice = Invoice::builder(
             "B001-1",
-            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            jiff::civil::date(2026, 12, 11),
             company(),
             client(DocumentIdType::TaxId),
         )
@@ -319,7 +318,7 @@ mod tests {
     fn requires_identified_customer_for_expensive_receipt() {
         let receipt = Invoice::builder(
             "B001-1",
-            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            jiff::civil::date(2026, 12, 11),
             company(),
             Client {
                 document_type: DocumentIdType::Other,
@@ -335,7 +334,7 @@ mod tests {
 
         let identified = Invoice::builder(
             "B001-2",
-            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            jiff::civil::date(2026, 12, 11),
             company(),
             client(DocumentIdType::NationalId),
         )
@@ -358,7 +357,7 @@ mod tests {
             exempt.tax_affectation = TaxAffectation::Exonerated;
             Invoice::builder(
                 "B001-3",
-                NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+                jiff::civil::date(2026, 12, 11),
                 company(),
                 anonymous.clone(),
             )
@@ -378,7 +377,7 @@ mod tests {
     fn xml_revalidates_public_invoice_fields() {
         let mut invoice = Invoice::builder(
             "F001-4",
-            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            jiff::civil::date(2026, 12, 11),
             company(),
             client(DocumentIdType::TaxId),
         )
@@ -395,7 +394,7 @@ mod tests {
 
         let mut anonymous_receipt = Invoice::builder(
             "B001-4",
-            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            jiff::civil::date(2026, 12, 11),
             company(),
             client(DocumentIdType::NationalId),
         )
@@ -412,7 +411,7 @@ mod tests {
     fn xml_revalidates_public_note_fields() {
         let mut note = Note::builder(
             "FC01-5",
-            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            jiff::civil::date(2026, 12, 11),
             company(),
             client(DocumentIdType::TaxId),
             NoteKind::Credit,
@@ -434,7 +433,7 @@ mod tests {
     fn validates_note_reference_type_and_series() {
         let note = Note::builder(
             "FC01-1",
-            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            jiff::civil::date(2026, 12, 11),
             company(),
             client(DocumentIdType::TaxId),
             NoteKind::Credit,
@@ -447,7 +446,7 @@ mod tests {
 
         let note = Note::builder(
             "FC01-1",
-            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            jiff::civil::date(2026, 12, 11),
             company(),
             client(DocumentIdType::TaxId),
             NoteKind::Credit,
@@ -462,7 +461,7 @@ mod tests {
         assert!(validate_invoice(
             &Invoice::builder(
                 "F001-1",
-                NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+                jiff::civil::date(2026, 12, 11),
                 company(),
                 client(DocumentIdType::TaxId),
             )

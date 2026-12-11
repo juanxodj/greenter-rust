@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use greenter::{Address, Client, Company, Greenter, Item, SunatEnvironment, TaxAffectation};
 use rust_decimal_macros::dec;
 use std::{env, fs};
@@ -30,30 +29,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         name: "CLIENTE DEMO".into(),
         address: None,
     };
-    let invoice = greenter::Invoice::builder(
-        "F001-1",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .add_item(Item {
-        description: "SERVICIO DE DEMOSTRACION".into(),
-        quantity: dec!(1),
-        unit_code: "NIU".into(),
-        unit_price: dec!(100),
-        tax_percent: dec!(18),
-        tax_affectation: TaxAffectation::Taxed,
-        product_code: None,
-        gtin: None,
-        sunat_code: None,
-        attributes: vec![],
-        charges: vec![],
-        discounts: vec![],
-        isc_amount: None,
-        icbper_amount: None,
-        other_tax_amount: None,
-    })
-    .build()?;
+    let invoice =
+        greenter::Invoice::builder("F001-1", jiff::civil::date(2026, 12, 11), company, client)
+            .add_item(Item {
+                description: "SERVICIO DE DEMOSTRACION".into(),
+                quantity: dec!(1),
+                unit_code: "NIU".into(),
+                unit_price: dec!(100),
+                tax_percent: dec!(18),
+                tax_affectation: TaxAffectation::Taxed,
+                product_code: None,
+                gtin: None,
+                sunat_code: None,
+                attributes: vec![],
+                charges: vec![],
+                discounts: vec![],
+                isc_amount: None,
+                icbper_amount: None,
+                other_tax_amount: None,
+            })
+            .build()?;
 
     let see = Greenter::builder()
         .environment(SunatEnvironment::Beta)

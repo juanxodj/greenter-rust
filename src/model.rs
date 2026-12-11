@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -104,7 +104,7 @@ pub struct AllowanceCharge {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaymentInstallment {
     pub amount: Decimal,
-    pub due_date: Option<NaiveDate>,
+    pub due_date: Option<Date>,
     pub currency: Option<Currency>,
 }
 
@@ -163,14 +163,14 @@ pub struct Retention {
 pub struct Invoice {
     pub id: String,
     pub document_type: DocumentType,
-    pub issue_date: NaiveDate,
+    pub issue_date: Date,
     pub currency: Currency,
     pub company: Company,
     pub client: Client,
     pub items: Vec<Item>,
     pub operation_type: OperationType,
     pub issue_time: Option<String>,
-    pub due_date: Option<NaiveDate>,
+    pub due_date: Option<Date>,
     pub legends: Vec<Legend>,
     pub observation: Option<String>,
     pub charges: Vec<AllowanceCharge>,
@@ -192,7 +192,7 @@ pub struct Invoice {
 impl Invoice {
     pub fn builder(
         id: impl Into<String>,
-        issue_date: NaiveDate,
+        issue_date: Date,
         company: Company,
         client: Client,
     ) -> InvoiceBuilder {
@@ -257,7 +257,7 @@ impl InvoiceBuilder {
         self.invoice.issue_time = Some(value.into());
         self
     }
-    pub fn due_date(mut self, value: NaiveDate) -> Self {
+    pub fn due_date(mut self, value: Date) -> Self {
         self.invoice.due_date = Some(value);
         self
     }
@@ -342,7 +342,7 @@ impl InvoiceBuilder {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Note {
     pub id: String,
-    pub issue_date: NaiveDate,
+    pub issue_date: Date,
     pub currency: Currency,
     pub company: Company,
     pub client: Client,
@@ -375,7 +375,7 @@ pub struct Note {
 impl Note {
     pub fn builder(
         id: impl Into<String>,
-        issue_date: NaiveDate,
+        issue_date: Date,
         company: Company,
         client: Client,
         kind: NoteKind,
@@ -573,8 +573,8 @@ pub struct VoidedDetail {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Voided {
     pub xml_id: String,
-    pub generation_date: NaiveDate,
-    pub communication_date: NaiveDate,
+    pub generation_date: Date,
+    pub communication_date: Date,
     pub company: Company,
     pub details: Vec<VoidedDetail>,
 }
@@ -676,8 +676,8 @@ pub struct SummaryDetail {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Summary {
     pub xml_id: String,
-    pub generation_date: NaiveDate,
-    pub summary_date: NaiveDate,
+    pub generation_date: Date,
+    pub summary_date: Date,
     pub currency: Currency,
     pub company: Company,
     pub details: Vec<SummaryDetail>,

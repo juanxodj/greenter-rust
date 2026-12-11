@@ -127,10 +127,10 @@ cargo publish
 ## Ejemplo async
 
 ```rust
-use chrono::NaiveDate;
 use greenter::{
     Address, Client, Company, Greenter, Invoice, Item, SunatEnvironment,
 };
+use jiff::civil::date;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -138,7 +138,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let documento = Invoice::builder(
         "F001-1",
-        NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
+        date(2026, 1, 15),
         Company {
             ruc: "20000000001".into(),
             name: "EMPRESA DEMO S.A.C.".into(),
@@ -323,7 +323,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.1.8", features = ["xsd"] }
+greenter = { version = "0.2.0", features = ["xsd"] }
 ```
 
 ```rust
@@ -394,8 +394,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.1.8
-git push origin v0.1.8
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 El repositorio debe tener configurado el secreto

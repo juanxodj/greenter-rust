@@ -1,9 +1,9 @@
 //! Manual SUNAT BETA smoke test. Run only with demo credentials in the environment.
-use chrono::Utc;
 use greenter::{
     BillResult, Client, Company, Greenter, Invoice, Item, Note, NoteKind, SunatEnvironment,
     TaxAffectation,
 };
+use jiff::{tz::TimeZone, Timestamp};
 use rust_decimal_macros::dec;
 use std::{env, fs, time::SystemTime};
 
@@ -64,7 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         name: "CLIENTE DEMO".into(),
         address: None,
     };
-    let date = Utc::now().date_naive();
+    let date = Timestamp::now().to_zoned_datetime(TimeZone::UTC).date();
     let base = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)?
         .as_secs()

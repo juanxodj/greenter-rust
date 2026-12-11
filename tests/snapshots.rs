@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use greenter::{
     Client, Company, CreditNoteReason, Document, Invoice, Item, Note, NoteKind, Summary,
     SummaryDetail, SummaryFree, TaxAffectation, Voided, VoidedDetail,
@@ -45,8 +44,8 @@ fn item() -> Item {
     }
 }
 
-fn date() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 12, 11).unwrap()
+fn date() -> jiff::civil::Date {
+    jiff::civil::date(2026, 12, 11)
 }
 
 #[test]

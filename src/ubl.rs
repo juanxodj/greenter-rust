@@ -933,7 +933,7 @@ impl Document for Invoice {
     }
     fn xml(&self) -> Result<String> {
         crate::validation::validate_invoice(self)?;
-        let date = self.issue_date.format("%Y-%m-%d").to_string();
+        let date = self.issue_date.to_string();
         header(HeaderContext {
             id: &self.id,
             date: &date,
@@ -944,9 +944,7 @@ impl Document for Invoice {
             document_type: self.document_type.code(),
             operation_type: self.operation_type.code(),
             issue_time: self.issue_time.as_deref(),
-            due_date: self
-                .due_date
-                .map(|date| date.format("%Y-%m-%d").to_string()),
+            due_date: self.due_date.map(|date| date.to_string()),
             legends: &self.legends,
             observation: self.observation.as_deref(),
             charges: &self.charges,
@@ -985,7 +983,7 @@ impl Document for Note {
                 "OrderReference is not supported by the UBL CreditNote/DebitNote schema".into(),
             ));
         }
-        let date = self.issue_date.format("%Y-%m-%d").to_string();
+        let date = self.issue_date.to_string();
         let code = match self.kind {
             crate::model::NoteKind::Credit => "07",
             crate::model::NoteKind::Debit => "08",

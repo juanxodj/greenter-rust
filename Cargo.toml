@@ -1,6 +1,6 @@
 [package]
 name = "greenter"
-version = "0.1.8"
+version = "0.2.0"
 edition = "2021"
 description = "Electronic invoicing for SUNAT Peru"
 license = "MIT"
@@ -20,7 +20,7 @@ xsd = ["dep:libxml"]
 
 [dependencies]
 base64 = "0.22"
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "1", default-features = false, features = ["std", "serde"] }
 cpeforge-xmldsig = "0.2.2"
 flate2 = "1"
 openssl = "0.10"

@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use greenter::cdr::parse_cdr;
 use greenter::{
     Agent, AllowanceCharge, Client, Company, CreditNoteReason, DebitNoteReason, DespatchReference,
@@ -18,15 +17,10 @@ fn parses_accepted_cdr() {
 #[test]
 fn generated_invoice_contains_reference_structure() {
     let (company, client) = parties();
-    let invoice = Invoice::builder(
-        "F001-1",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .add_item(item())
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-1", jiff::civil::date(2026, 12, 11), company, client)
+        .add_item(item())
+        .build()
+        .unwrap();
     let generated = invoice.xml().unwrap();
     for node in [
         "<cbc:UBLVersionID>2.1</cbc:UBLVersionID>",
@@ -51,7 +45,7 @@ fn preserves_fractional_quantities_in_invoice_and_note_lines() {
     detail.quantity = dec!(1.125);
     detail.charges.clear();
     detail.discounts.clear();
-    let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    let date = jiff::civil::date(2026, 12, 11);
     let invoice = Invoice::builder("F001-12", date, parties().0, parties().1)
         .add_item(detail.clone())
         .build()
@@ -149,7 +143,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     let (company, client) = parties();
     let invoice = Invoice::builder(
         "F001-1",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         company.clone(),
         client.clone(),
     )
@@ -166,12 +160,12 @@ fn generates_invoice_and_note_specific_ubl_lines() {
 
     let enriched = Invoice::builder(
         "F001-2",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
     )
     .issue_time("10:30:00")
-    .due_date(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap())
+    .due_date(jiff::civil::date(2026, 12, 31))
     .legend("1000", "LEYENDA DEMO & ESPECIAL")
     .observation("Observación <demo>")
     .add_item(item())
@@ -185,7 +179,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
 
     let commercial = Invoice::builder(
         "F001-3",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
     )
@@ -203,7 +197,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     })
     .installment(PaymentInstallment {
         amount: dec!(113),
-        due_date: Some(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap()),
+        due_date: Some(jiff::civil::date(2027, 1, 15)),
         currency: None,
     })
     .prepaid_payment(PrepaidPayment {
@@ -229,7 +223,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
 
     let advanced = Invoice::builder(
         "F001-4",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
     )
@@ -268,7 +262,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
 
     let retained = Invoice::builder(
         "F001-5",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
     )
@@ -290,7 +284,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     taxed_item.other_tax_amount = Some(dec!(0.5));
     let other_taxes = Invoice::builder(
         "F001-7",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
     )
@@ -304,7 +298,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
 
     let extended = Invoice::builder(
         "F001-6",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         Company {
             ruc: "10703410001".into(),
             name: "EMISOR DEMO".into(),
@@ -339,7 +333,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
 
     let receipt = Invoice::builder(
         "B001-1",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
     )
@@ -352,7 +346,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
 
     let note = Note::builder(
         "FC01-1",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         company,
         client,
         NoteKind::Credit,
@@ -375,7 +369,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
 
     let debit = Note::builder(
         "FD01-1",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
         NoteKind::Debit,
@@ -411,16 +405,11 @@ fn rounds_each_line_before_summing_totals() {
         discounts: vec![],
         ..item()
     };
-    let invoice = Invoice::builder(
-        "F001-8",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .add_item(first)
-    .add_item(second)
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-8", jiff::civil::date(2026, 12, 11), company, client)
+        .add_item(first)
+        .add_item(second)
+        .build()
+        .unwrap();
 
     let xml = invoice.xml().unwrap();
     assert!(
@@ -436,7 +425,7 @@ fn rounds_each_line_before_summing_totals() {
 fn rounds_half_cent_away_from_zero_in_monetary_totals() {
     let invoice = Invoice::builder(
         "F001-9",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
     )
@@ -465,32 +454,27 @@ fn payable_and_contado_include_adjustments_and_other_taxes() {
     taxed.isc_amount = Some(dec!(4));
     taxed.icbper_amount = Some(dec!(1));
     taxed.other_tax_amount = Some(dec!(0.5));
-    let invoice = Invoice::builder(
-        "F001-9",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .charge(AllowanceCharge {
-        reason_code: "50".into(),
-        amount: dec!(5),
-        base_amount: dec!(100),
-        factor: Some(dec!(0.05)),
-    })
-    .discount(AllowanceCharge {
-        reason_code: "00".into(),
-        amount: dec!(10),
-        base_amount: dec!(100),
-        factor: Some(dec!(0.10)),
-    })
-    .prepaid_payment(PrepaidPayment {
-        document_id: "ANT-1".into(),
-        document_type: "02".into(),
-        amount: dec!(20),
-    })
-    .add_item(taxed)
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-9", jiff::civil::date(2026, 12, 11), company, client)
+        .charge(AllowanceCharge {
+            reason_code: "50".into(),
+            amount: dec!(5),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.05)),
+        })
+        .discount(AllowanceCharge {
+            reason_code: "00".into(),
+            amount: dec!(10),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.10)),
+        })
+        .prepaid_payment(PrepaidPayment {
+            document_id: "ANT-1".into(),
+            document_type: "02".into(),
+            amount: dec!(20),
+        })
+        .add_item(taxed)
+        .build()
+        .unwrap();
 
     let xml = invoice.xml().unwrap();
     assert!(xml.contains("<cbc:TaxAmount currencyID=\"PEN\">23.50</cbc:TaxAmount>"));
@@ -505,32 +489,27 @@ fn global_discount_affecting_base_recalculates_igv_and_totals() {
     let mut taxed = item();
     taxed.charges.clear();
     taxed.discounts.clear();
-    let invoice = Invoice::builder(
-        "F001-11",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .discount(AllowanceCharge {
-        reason_code: "02".into(),
-        amount: dec!(10),
-        base_amount: dec!(100),
-        factor: Some(dec!(0.10)),
-    })
-    .charge(AllowanceCharge {
-        reason_code: "50".into(),
-        amount: dec!(5),
-        base_amount: dec!(100),
-        factor: Some(dec!(0.05)),
-    })
-    .prepaid_payment(PrepaidPayment {
-        document_id: "ANT-2".into(),
-        document_type: "02".into(),
-        amount: dec!(20),
-    })
-    .add_item(taxed)
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-11", jiff::civil::date(2026, 12, 11), company, client)
+        .discount(AllowanceCharge {
+            reason_code: "02".into(),
+            amount: dec!(10),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.10)),
+        })
+        .charge(AllowanceCharge {
+            reason_code: "50".into(),
+            amount: dec!(5),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.05)),
+        })
+        .prepaid_payment(PrepaidPayment {
+            document_id: "ANT-2".into(),
+            document_type: "02".into(),
+            amount: dec!(20),
+        })
+        .add_item(taxed)
+        .build()
+        .unwrap();
 
     let xml = invoice.xml().unwrap();
     assert!(xml.contains("<cbc:TaxableAmount currencyID=\"PEN\">90.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">16.20</cbc:TaxAmount>"));
@@ -567,27 +546,22 @@ fn global_charge_affecting_base_recalculates_igv_and_totals() {
     let mut taxed = item();
     taxed.charges.clear();
     taxed.discounts.clear();
-    let invoice = Invoice::builder(
-        "F001-12",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .charge(AllowanceCharge {
-        reason_code: "49".into(),
-        amount: dec!(10),
-        base_amount: dec!(100),
-        factor: Some(dec!(0.10)),
-    })
-    .discount(AllowanceCharge {
-        reason_code: "03".into(),
-        amount: dec!(5),
-        base_amount: dec!(100),
-        factor: Some(dec!(0.05)),
-    })
-    .add_item(taxed)
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-12", jiff::civil::date(2026, 12, 11), company, client)
+        .charge(AllowanceCharge {
+            reason_code: "49".into(),
+            amount: dec!(10),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.10)),
+        })
+        .discount(AllowanceCharge {
+            reason_code: "03".into(),
+            amount: dec!(5),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.05)),
+        })
+        .add_item(taxed)
+        .build()
+        .unwrap();
 
     let xml = invoice.xml().unwrap();
     assert!(xml.contains("<cbc:TaxableAmount currencyID=\"PEN\">110.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">19.80</cbc:TaxAmount>"));
@@ -609,21 +583,16 @@ fn rejects_global_discount_larger_than_taxed_base() {
     let mut taxed = item();
     taxed.charges.clear();
     taxed.discounts.clear();
-    let invoice = Invoice::builder(
-        "F001-13",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .discount(AllowanceCharge {
-        reason_code: "02".into(),
-        amount: dec!(150),
-        base_amount: dec!(100),
-        factor: None,
-    })
-    .add_item(taxed)
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-13", jiff::civil::date(2026, 12, 11), company, client)
+        .discount(AllowanceCharge {
+            reason_code: "02".into(),
+            amount: dec!(150),
+            base_amount: dec!(100),
+            factor: None,
+        })
+        .add_item(taxed)
+        .build()
+        .unwrap();
 
     assert!(invoice.xml().is_err());
 }
@@ -638,22 +607,17 @@ fn global_base_discount_only_adjusts_taxed_operations() {
     exonerated.tax_affectation = TaxAffectation::Exonerated;
     exonerated.tax_percent = dec!(0);
 
-    let invoice = Invoice::builder(
-        "F001-14",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .discount(AllowanceCharge {
-        reason_code: "02".into(),
-        amount: dec!(10),
-        base_amount: dec!(100),
-        factor: Some(dec!(0.10)),
-    })
-    .add_item(taxed)
-    .add_item(exonerated)
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-14", jiff::civil::date(2026, 12, 11), company, client)
+        .discount(AllowanceCharge {
+            reason_code: "02".into(),
+            amount: dec!(10),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.10)),
+        })
+        .add_item(taxed)
+        .add_item(exonerated)
+        .build()
+        .unwrap();
 
     let xml = invoice.xml().unwrap();
     assert!(xml.contains("<cbc:TaxableAmount currencyID=\"PEN\">90.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">16.20</cbc:TaxAmount>"));
@@ -677,22 +641,17 @@ fn global_base_charge_only_adjusts_taxed_operations() {
     unaffected.tax_affectation = TaxAffectation::Unaffected;
     unaffected.tax_percent = dec!(0);
 
-    let invoice = Invoice::builder(
-        "F001-15",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .charge(AllowanceCharge {
-        reason_code: "49".into(),
-        amount: dec!(10),
-        base_amount: dec!(100),
-        factor: Some(dec!(0.10)),
-    })
-    .add_item(taxed)
-    .add_item(unaffected)
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-15", jiff::civil::date(2026, 12, 11), company, client)
+        .charge(AllowanceCharge {
+            reason_code: "49".into(),
+            amount: dec!(10),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.10)),
+        })
+        .add_item(taxed)
+        .add_item(unaffected)
+        .build()
+        .unwrap();
 
     let xml = invoice.xml().unwrap();
     assert!(xml.contains("<cbc:TaxableAmount currencyID=\"PEN\">110.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">19.80</cbc:TaxAmount>"));
@@ -712,26 +671,21 @@ fn global_advance_discount_reduces_base_and_prepaid_amount() {
     taxed.charges.clear();
     taxed.discounts.clear();
 
-    let invoice = Invoice::builder(
-        "F001-16",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .discount(AllowanceCharge {
-        reason_code: "04".into(),
-        amount: dec!(10),
-        base_amount: dec!(100),
-        factor: Some(dec!(0.10)),
-    })
-    .prepaid_payment(PrepaidPayment {
-        document_id: "F001-16".into(),
-        document_type: "02".into(),
-        amount: dec!(11.80),
-    })
-    .add_item(taxed)
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-16", jiff::civil::date(2026, 12, 11), company, client)
+        .discount(AllowanceCharge {
+            reason_code: "04".into(),
+            amount: dec!(10),
+            base_amount: dec!(100),
+            factor: Some(dec!(0.10)),
+        })
+        .prepaid_payment(PrepaidPayment {
+            document_id: "F001-16".into(),
+            document_type: "02".into(),
+            amount: dec!(11.80),
+        })
+        .add_item(taxed)
+        .build()
+        .unwrap();
 
     let xml = invoice.xml().unwrap();
     assert!(xml.contains("<cbc:TaxableAmount currencyID=\"PEN\">90.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">16.20</cbc:TaxAmount>"));
@@ -761,19 +715,14 @@ fn emits_tax_affectation_per_line_and_global_subtotals() {
     let mut free = base.clone();
     free.tax_affectation = TaxAffectation::Free;
 
-    let invoice = Invoice::builder(
-        "F001-10",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        company,
-        client,
-    )
-    .add_item(base)
-    .add_item(exonerated)
-    .add_item(unaffected)
-    .add_item(exported)
-    .add_item(free)
-    .build()
-    .unwrap();
+    let invoice = Invoice::builder("F001-10", jiff::civil::date(2026, 12, 11), company, client)
+        .add_item(base)
+        .add_item(exonerated)
+        .add_item(unaffected)
+        .add_item(exported)
+        .add_item(free)
+        .build()
+        .unwrap();
 
     let xml = invoice.xml().unwrap();
     assert!(xml.contains("<cbc:ID>E</cbc:ID><cbc:Percent>0.00</cbc:Percent><cbc:TaxExemptionReasonCode>20</cbc:TaxExemptionReasonCode>"));
@@ -806,7 +755,7 @@ fn free_lines_do_not_increase_payable_amount() {
     free_unaffected.tax_affectation = TaxAffectation::UnaffectedFree;
     let invoice = Invoice::builder(
         "F001-11",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
     )
@@ -836,7 +785,7 @@ fn free_lines_do_not_increase_payable_amount() {
 
 #[test]
 fn accepts_alphanumeric_series_for_notes_on_receipts() {
-    let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    let date = jiff::civil::date(2026, 12, 11);
     for id in ["B001-1", "BC01-2"] {
         Note::builder(
             id,
@@ -875,7 +824,7 @@ fn accepts_alphanumeric_series_for_notes_on_receipts() {
 fn ubl_references_and_advance_payments_follow_schema_order() {
     let invoice = Invoice::builder(
         "F001-12",
-        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        jiff::civil::date(2026, 12, 11),
         parties().0,
         parties().1,
     )
@@ -922,7 +871,7 @@ fn validates_advanced_documents_against_external_ubl_schemas() {
     let Ok(directory) = std::env::var("GREENTER_UBL_XSD_DIR") else {
         return;
     };
-    let date = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    let date = jiff::civil::date(2026, 12, 11);
     let invoice = Invoice::builder("F001-20", date, parties().0, parties().1)
         .order_reference("OC-1")
         .despatch(DespatchReference {
@@ -1036,8 +985,8 @@ fn generates_summary_and_voided_documents() {
     let company = parties().0;
     let summary = Summary {
         xml_id: "20261211-1".into(),
-        generation_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        summary_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        generation_date: jiff::civil::date(2026, 12, 11),
+        summary_date: jiff::civil::date(2026, 12, 11),
         currency: "PEN".into(),
         company: company.clone(),
         details: vec![SummaryDetail {
@@ -1071,8 +1020,8 @@ fn generates_summary_and_voided_documents() {
 
     let voided = Voided {
         xml_id: "20261211-1".into(),
-        generation_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
-        communication_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        generation_date: jiff::civil::date(2026, 12, 11),
+        communication_date: jiff::civil::date(2026, 12, 11),
         company,
         details: vec![VoidedDetail {
             document_type: "01".into(),
@@ -1119,8 +1068,8 @@ fn summary_emits_all_payments_taxes_and_note_reference() {
     };
     let summary = Summary {
         xml_id: "20261211-3".into(),
-        generation_date: NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
-        summary_date: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        generation_date: jiff::civil::date(2026, 12, 12),
+        summary_date: jiff::civil::date(2026, 12, 11),
         currency: "PEN".into(),
         company: parties().0,
         details: vec![detail.clone()],
