@@ -9,6 +9,7 @@ license = "MIT"
 default = ["async"]
 async = []
 blocking = ["reqwest/blocking"]
+validate-xml = []
 
 [dependencies]
 base64 = "0.22"

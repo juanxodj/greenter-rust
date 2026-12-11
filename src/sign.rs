@@ -52,6 +52,8 @@ impl Certificate {
 }
 
 pub fn sign_xml(xml: &str, certificate: &Certificate) -> Result<String> {
+    #[cfg(feature = "validate-xml")]
+    crate::validation::validate_document(xml)?;
     let pem = certificate.pem()?;
     let mut signer = cpeforge_xmldsig::sunat::SignedXml::new();
     signer.set_certificate(&pem);

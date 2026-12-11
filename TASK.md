@@ -55,7 +55,7 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Enviar nota de débito a BETA:
   `10703410001-08-FD01-1`, CDR `0`, aceptada.
 - [x] Alinear el orden UBL de notas con `notacr.xml.twig` de Greenter PHP.
-- [ ] Validar XML antes de firmar.
+- [x] Validar XML bien formado y estructura UBL mínima antes de firmar mediante la feature opcional `validate-xml`.
 - [x] Añadir fixtures XML/CDR estructurales y tests de firma.
 
 ## Pendiente
@@ -74,6 +74,7 @@ Greenter PHP, no en XML construido por ensayo y error.
   `{RUC}-{tipo}-{serie}-{correlativo}.zip`.
 - [x] Crear ejemplo ejecutable local `examples/demo.rs` con verificación de firma.
 - [x] Manejar respuestas SOAP con namespaces y Faults de forma robusta.
+- [x] Añadir catálogo inicial de códigos de error SUNAT y resumen legible.
 - [x] Implementar `get_status(ticket)` para consulta de tickets.
 - [x] Validar en BETA la nota de débito.
 - [x] Validar `Summary` y `Voided` en BETA, incluyendo consulta de ticket.

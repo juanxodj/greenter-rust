@@ -1,5 +1,6 @@
 //! SUNAT electronic invoicing primitives for Rust.
 
+pub mod catalog;
 pub mod cdr;
 pub mod client;
 pub mod endpoint;
@@ -7,7 +8,9 @@ pub mod error;
 pub mod model;
 pub mod sign;
 pub mod ubl;
+pub mod validation;
 
+pub use catalog::sunat_error_description;
 pub use client::{BillResult, Greenter, GreenterBuilder, StatusResult, TicketResult};
 pub use endpoint::SunatEnvironment;
 pub use error::{GreenterError, Result};

@@ -25,6 +25,12 @@ pub struct SunatError {
     pub code: String,
     pub message: String,
 }
+
+impl SunatError {
+    pub fn summary(&self) -> Option<&'static str> {
+        crate::catalog::sunat_error_description(&self.code)
+    }
+}
 #[derive(Debug, Clone)]
 pub struct TicketResult {
     pub success: bool,
