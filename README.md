@@ -284,7 +284,47 @@ greenter::validation::validate_xsd(&xml, "schemas/Invoice.xsd")?;
 ```
 
 La aplicación debe proporcionar los esquemas UBL/SUNAT oficiales y sus
-dependencias `include/import`. La crate no redistribuye esquemas oficiales.
+dependencias `include/import`. La crate no redistribuye esquemas oficiales ni
+los presenta como parte de su API.
+
+Se recomienda conservar el paquete de esquemas en un directorio propio,
+manteniendo sus rutas relativas:
+
+```text
+schemas/
+├── sunat/
+│   ├── Invoice.xsd
+│   ├── CreditNote.xsd
+│   ├── DebitNote.xsd
+│   └── common/
+└── ubl/
+    ├── UBL-Invoice-2.1.xsd
+    └── common/
+```
+
+El archivo pasado a `validate_xsd` debe ser el esquema raíz correspondiente al
+documento. `libxml2` resolverá los `xsd:include` y `xsd:import` usando las rutas
+relativas del propio esquema; no se deben renombrar ni separar esos archivos.
+Por ejemplo:
+
+```rust
+#[cfg(feature = "xsd")]
+{
+    let schema = match document_type {
+        "01" | "03" => "schemas/sunat/Invoice.xsd",
+        "07" => "schemas/sunat/CreditNote.xsd",
+        "08" => "schemas/sunat/DebitNote.xsd",
+        _ => return Err("tipo de documento sin esquema configurado".into()),
+    };
+    greenter::validation::validate_xsd(&xml, schema)?;
+}
+```
+
+Descarga siempre los XSD desde las fuentes oficiales de SUNAT y UBL y revisa
+que correspondan a la versión de UBL y personalización SUNAT que utiliza tu
+integración. Las bajas y resúmenes diarios tienen esquemas raíz distintos de
+`Invoice`; deben validarse con sus respectivos archivos cuando se disponga de
+ellos.
 
 ## Desarrollo
 

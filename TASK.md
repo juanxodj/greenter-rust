@@ -97,6 +97,7 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Añadir consulta de estado/ticket (`getStatus`).
 - [x] Añadir resúmenes diarios y bajas.
 - [x] Añadir validación XSD opcional mediante `libxml2` y feature `xsd`.
+- [x] Documentar uso de esquemas oficiales externos y resolución de imports.
 - [x] Añadir CI, configuración de `cargo-deny` y documentación de seguridad.
 
 ## Validaciones ejecutadas
