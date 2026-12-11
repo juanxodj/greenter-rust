@@ -24,6 +24,15 @@ fn invoice() -> Invoice {
         unit_price: 100.0,
         tax_percent: 18.0,
         tax_code: "10".into(),
+        product_code: None,
+        gtin: None,
+        sunat_code: None,
+        attributes: vec![],
+        charges: vec![],
+        discounts: vec![],
+        isc_amount: None,
+        icbper_amount: None,
+        other_tax_amount: None,
     })
     .build()
     .unwrap()

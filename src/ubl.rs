@@ -53,6 +53,17 @@ fn allowance_charge(value: &AllowanceCharge, charge: bool, currency: &str) -> St
         e(currency), money(value.amount), e(currency), money(value.base_amount)
     )
 }
+fn item_allowance_charges(item: &Item, currency: &str) -> String {
+    item.charges
+        .iter()
+        .map(|value| allowance_charge(value, true, currency))
+        .chain(
+            item.discounts
+                .iter()
+                .map(|value| allowance_charge(value, false, currency)),
+        )
+        .collect()
+}
 fn payment_terms(installments: &[PaymentInstallment], currency: &str) -> String {
     installments.iter().enumerate().map(|(index, installment)| format!(
         "<cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Cuota{:03}</cbc:PaymentMeansID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount>{}</cac:PaymentTerms>",
@@ -120,17 +131,30 @@ fn client_party(client: &crate::model::Client) -> String {
         e(&client.document_type), e(&client.document_number),
         e(&client.name), e(&client.name), e(&client.document_type), e(&client.document_number))
 }
-fn lines(items: &[Item], line_tag: &str, quantity_tag: &str) -> String {
+fn lines(items: &[Item], line_tag: &str, quantity_tag: &str, currency: &str) -> String {
     items.iter().enumerate().map(|(n, i)| {
         let line_total = i.quantity * i.unit_price;
         let unit_price_with_tax = i.unit_price * (1.0 + i.tax_percent / 100.0);
         let line_tax = line_total * i.tax_percent / 100.0;
-        let line = format!("<cac:{line_tag}><cbc:ID>{}</cbc:ID><cbc:{quantity_tag} unitCode=\"{}\">{}</cbc:{quantity_tag}><cbc:LineExtensionAmount currencyID=\"PEN\">{}</cbc:LineExtensionAmount><cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"PEN\">{}</cbc:PriceAmount><cbc:PriceTypeCode>01</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference><cac:TaxTotal><cbc:TaxAmount currencyID=\"PEN\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"PEN\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"PEN\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:Item><cbc:Description>{}</cbc:Description><cac:ClassifiedTaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID=\"PEN\">{}</cbc:PriceAmount></cac:Price></cac:{line_tag}>",
-            n + 1, e(&i.unit_code), money(i.quantity), money(line_total),
-            money(unit_price_with_tax), money(line_tax), money(line_total),
-            money(line_tax), e(&i.tax_code), money(i.tax_percent),
-            e(&i.description), e(&i.tax_code),
-            money(i.tax_percent), money(i.unit_price));
+        let product_identification = format!(
+            "{}{}{}",
+            i.product_code.as_ref().map(|code| format!("<cac:SellersItemIdentification><cbc:ID>{}</cbc:ID></cac:SellersItemIdentification>", e(code))).unwrap_or_default(),
+            i.gtin.as_ref().map(|code| format!("<cac:StandardItemIdentification><cbc:ID schemeID=\"GTIN\">{}</cbc:ID></cac:StandardItemIdentification>", e(code))).unwrap_or_default(),
+            i.sunat_code.as_ref().map(|code| format!("<cac:CommodityClassification><cbc:ItemClassificationCode>{}</cbc:ItemClassificationCode></cac:CommodityClassification>", e(code))).unwrap_or_default()
+        );
+        let attributes = i.attributes.iter().map(|attribute| format!(
+            "<cac:AdditionalItemProperty><cbc:Name>{}</cbc:Name><cbc:NameCode>{}</cbc:NameCode>{}</cac:AdditionalItemProperty>",
+            e(&attribute.name), e(&attribute.code),
+            attribute.value.as_ref().map(|value| format!("<cbc:Value>{}</cbc:Value>", e(value))).unwrap_or_default()
+        )).collect::<String>();
+        let item_adjustments = item_allowance_charges(i, currency);
+        let line = format!("<cac:{line_tag}><cbc:ID>{}</cbc:ID><cbc:{quantity_tag} unitCode=\"{}\">{}</cbc:{quantity_tag}><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cac:PricingReference><cac:AlternativeConditionPrice><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount><cbc:PriceTypeCode>01</cbc:PriceTypeCode></cac:AlternativeConditionPrice></cac:PricingReference>{}<cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:Item><cbc:Description>{}</cbc:Description>{}<cac:ClassifiedTaxCategory><cbc:ID>{}</cbc:ID><cbc:Percent>{}</cbc:Percent><cbc:TaxExemptionReasonCode>10</cbc:TaxExemptionReasonCode><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:ClassifiedTaxCategory>{}</cac:Item><cac:Price><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount></cac:Price></cac:{line_tag}>",
+             n + 1, e(&i.unit_code), money(i.quantity), money(line_total),
+             e(currency), money(line_total), e(currency), money(unit_price_with_tax),
+             item_adjustments, e(currency), money(line_tax), e(currency), money(line_total),
+             e(currency), money(line_tax), e(&i.tax_code), money(i.tax_percent),
+             e(&i.description), product_identification, e(&i.tax_code),
+             money(i.tax_percent), attributes, money(i.unit_price));
         line
     }).collect()
 }
@@ -231,7 +255,7 @@ fn header(
         allowance_charges(charges, discounts, currency),
         payment_terms
     );
-    let rendered_lines = lines(items, line_tag, quantity_tag);
+    let rendered_lines = lines(items, line_tag, quantity_tag, currency);
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <{root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:{root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">

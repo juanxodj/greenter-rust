@@ -33,6 +33,22 @@ pub struct Item {
     pub unit_price: f64,
     pub tax_percent: f64,
     pub tax_code: String,
+    pub product_code: Option<String>,
+    pub gtin: Option<String>,
+    pub sunat_code: Option<String>,
+    pub attributes: Vec<ProductAttribute>,
+    pub charges: Vec<AllowanceCharge>,
+    pub discounts: Vec<AllowanceCharge>,
+    pub isc_amount: Option<f64>,
+    pub icbper_amount: Option<f64>,
+    pub other_tax_amount: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProductAttribute {
+    pub name: String,
+    pub code: String,
+    pub value: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

@@ -66,6 +66,29 @@ fn item() -> Item {
         unit_price: 100.0,
         tax_percent: 18.0,
         tax_code: "10".into(),
+        product_code: None,
+        gtin: Some("7501234567890".into()),
+        sunat_code: Some("10101504".into()),
+        attributes: vec![greenter::ProductAttribute {
+            name: "Color".into(),
+            code: "CLR".into(),
+            value: Some("Azul".into()),
+        }],
+        charges: vec![AllowanceCharge {
+            reason_code: "50".into(),
+            amount: 2.0,
+            base_amount: 100.0,
+            factor: Some(0.02),
+        }],
+        discounts: vec![AllowanceCharge {
+            reason_code: "00".into(),
+            amount: 3.0,
+            base_amount: 100.0,
+            factor: Some(0.03),
+        }],
+        isc_amount: None,
+        icbper_amount: None,
+        other_tax_amount: None,
     }
 }
 
@@ -84,6 +107,9 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     let invoice_xml = invoice.xml().unwrap();
     assert!(invoice_xml.contains("<cac:InvoiceLine>"));
     assert!(invoice_xml.contains("<cbc:InvoicedQuantity"));
+    assert!(invoice_xml.contains("<cac:StandardItemIdentification>"));
+    assert!(invoice_xml.contains("<cac:AdditionalItemProperty>"));
+    assert!(invoice_xml.contains("<cbc:ChargeIndicator>false</cbc:ChargeIndicator>"));
     assert_eq!(invoice.filename(), "10703410001-01-F001-1");
 
     let enriched = Invoice::builder(
