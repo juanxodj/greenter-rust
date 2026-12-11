@@ -1,9 +1,9 @@
 use chrono::NaiveDate;
 use greenter::cdr::parse_cdr;
 use greenter::{
-    AllowanceCharge, Client, Company, DespatchReference, Detraccion, Document, DocumentReference,
-    Invoice, Item, Note, NoteKind, PaymentInstallment, PaymentMeans, Perception, PrepaidPayment,
-    Retention,
+    Agent, AllowanceCharge, Client, Company, DespatchReference, Detraccion, Document,
+    DocumentReference, Invoice, Item, Note, NoteKind, PaymentInstallment, PaymentMeans, Perception,
+    PrepaidPayment, Retention,
 };
 
 #[test]
@@ -48,6 +48,9 @@ fn parties() -> (Company, Client) {
         Company {
             ruc: "10703410001".into(),
             name: "EMISOR DEMO".into(),
+            commercial_name: None,
+            telephone: None,
+            email: None,
             address: None,
         },
         Client {
@@ -231,6 +234,41 @@ fn generates_invoice_and_note_specific_ubl_lines() {
     .unwrap();
     let retained_xml = retained.xml().unwrap();
     assert!(retained_xml.contains("<cbc:ID>Retencion</cbc:ID>"));
+
+    let extended = Invoice::builder(
+        "F001-6",
+        NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        Company {
+            ruc: "10703410001".into(),
+            name: "EMISOR DEMO".into(),
+            commercial_name: Some("MARCA DEMO".into()),
+            telephone: Some("999999999".into()),
+            email: Some("demo@example.com".into()),
+            address: None,
+        },
+        parties().1,
+    )
+    .delivery_address(greenter::Address {
+        ubigeo: Some("150101".into()),
+        street: "AV. DESTINO 123".into(),
+        city: None,
+        country_subdivision: None,
+        country: "PE".into(),
+    })
+    .incoterm("FOB")
+    .sales_agent(Agent {
+        document_type: "1".into(),
+        document_number: "12345678".into(),
+    })
+    .add_item(item())
+    .build()
+    .unwrap();
+    let extended_xml = extended.xml().unwrap();
+    assert!(extended_xml.contains("MARCA DEMO"));
+    assert!(extended_xml.contains("<cbc:Telephone>999999999</cbc:Telephone>"));
+    assert!(extended_xml.contains("<cac:Delivery>"));
+    assert!(extended_xml.contains("<cac:DeliveryTerms>"));
+    assert!(extended_xml.contains("<cac:AgentParty>"));
 
     let receipt = Invoice::builder(
         "B001-1",

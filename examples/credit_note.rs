@@ -11,6 +11,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let company = Company {
         ruc: "10703410001".into(),
         name: "TU EMPRESA S.A.".into(),
+        commercial_name: None,
+        telephone: None,
+        email: None,
         address: Some(Address {
             ubigeo: Some("150101".into()),
             street: "AV. DEMO 123".into(),

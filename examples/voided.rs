@@ -13,6 +13,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         company: Company {
             ruc: "10703410001".into(),
             name: "TU EMPRESA S.A.".into(),
+            commercial_name: None,
+            telephone: None,
+            email: None,
             address: None,
         },
         details: vec![VoidedDetail {

@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 pub struct Company {
     pub ruc: String,
     pub name: String,
+    pub commercial_name: Option<String>,
+    pub telephone: Option<String>,
+    pub email: Option<String>,
     pub address: Option<Address>,
 }
 
@@ -23,6 +26,12 @@ pub struct Client {
     pub document_number: String,
     pub name: String,
     pub address: Option<Address>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Agent {
+    pub document_type: String,
+    pub document_number: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -154,6 +163,9 @@ pub struct Invoice {
     pub detraccion: Option<Detraccion>,
     pub perception: Option<Perception>,
     pub retention: Option<Retention>,
+    pub delivery_address: Option<Address>,
+    pub incoterm: Option<String>,
+    pub sales_agent: Option<Agent>,
 }
 
 impl Invoice {
@@ -188,6 +200,9 @@ impl Invoice {
                 detraccion: None,
                 perception: None,
                 retention: None,
+                delivery_address: None,
+                incoterm: None,
+                sales_agent: None,
             },
         }
     }
@@ -280,6 +295,18 @@ impl InvoiceBuilder {
         self.invoice.retention = Some(value);
         self
     }
+    pub fn delivery_address(mut self, value: Address) -> Self {
+        self.invoice.delivery_address = Some(value);
+        self
+    }
+    pub fn incoterm(mut self, value: impl Into<String>) -> Self {
+        self.invoice.incoterm = Some(value.into());
+        self
+    }
+    pub fn sales_agent(mut self, value: Agent) -> Self {
+        self.invoice.sales_agent = Some(value);
+        self
+    }
     pub fn build(self) -> crate::error::Result<Invoice> {
         if self.invoice.items.is_empty() {
             return Err(crate::error::GreenterError::Validation(
@@ -317,6 +344,9 @@ pub struct Note {
     pub detraccion: Option<Detraccion>,
     pub perception: Option<Perception>,
     pub retention: Option<Retention>,
+    pub delivery_address: Option<Address>,
+    pub incoterm: Option<String>,
+    pub sales_agent: Option<Agent>,
 }
 
 impl Note {
@@ -355,6 +385,9 @@ impl Note {
                 detraccion: None,
                 perception: None,
                 retention: None,
+                delivery_address: None,
+                incoterm: None,
+                sales_agent: None,
             },
         }
     }
@@ -440,6 +473,18 @@ impl NoteBuilder {
     }
     pub fn retention(mut self, value: Retention) -> Self {
         self.note.retention = Some(value);
+        self
+    }
+    pub fn delivery_address(mut self, value: Address) -> Self {
+        self.note.delivery_address = Some(value);
+        self
+    }
+    pub fn incoterm(mut self, value: impl Into<String>) -> Self {
+        self.note.incoterm = Some(value.into());
+        self
+    }
+    pub fn sales_agent(mut self, value: Agent) -> Self {
+        self.note.sales_agent = Some(value);
         self
     }
     pub fn build(self) -> crate::error::Result<Note> {

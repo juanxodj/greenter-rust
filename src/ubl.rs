@@ -125,13 +125,59 @@ fn payment_extras(
     )).unwrap_or_default();
     format!("{means}{detraccion}{perception}{retention}")
 }
+fn delivery_extras(
+    address: Option<&crate::model::Address>,
+    incoterm: Option<&str>,
+    agent: Option<&crate::model::Agent>,
+) -> String {
+    let delivery = address.map(|value| format!(
+        "<cac:Delivery><cac:DeliveryLocation><cac:Address><cbc:ID>{}</cbc:ID><cac:AddressLine><cbc:Line>{}</cbc:Line></cac:AddressLine><cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country></cac:Address></cac:DeliveryLocation></cac:Delivery>",
+        e(value.ubigeo.as_deref().unwrap_or("")), e(&value.street), e(&value.country)
+    )).unwrap_or_default();
+    let incoterm = incoterm
+        .map(|value| {
+            format!(
+                "<cac:DeliveryTerms><cbc:ID>{}</cbc:ID></cac:DeliveryTerms>",
+                e(value)
+            )
+        })
+        .unwrap_or_default();
+    let agent = agent.map(|value| format!(
+        "<cac:AgentParty><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification></cac:AgentParty>",
+        e(&value.document_type), e(&value.document_number)
+    )).unwrap_or_default();
+    format!("{delivery}{incoterm}{agent}")
+}
 fn party(company: &crate::model::Company) -> String {
     let address = company.address.as_ref().map(|a| format!(
         "<cac:PostalAddress><cbc:ID>{}</cbc:ID><cbc:StreetName>{}</cbc:StreetName><cbc:CityName>{}</cbc:CityName><cbc:CountrySubentity>{}</cbc:CountrySubentity><cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country></cac:PostalAddress>",
         e(a.ubigeo.as_deref().unwrap_or("")), e(&a.street), e(a.city.as_deref().unwrap_or("")), e(a.country_subdivision.as_deref().unwrap_or("")), e(&a.country)
     )).unwrap_or_default();
-    format!("<cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"6\">{}</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName>{address}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName><cbc:CompanyID schemeID=\"6\">{}</cbc:CompanyID><cac:RegistrationAddress><cbc:AddressTypeCode listAgencyName=\"PE:SUNAT\" listName=\"Establecimientos anexos\">0000</cbc:AddressTypeCode></cac:RegistrationAddress></cac:PartyLegalEntity></cac:Party>",
-        e(&company.ruc), e(&company.name), e(&company.name), e(&company.ruc))
+    let commercial_name = company
+        .commercial_name
+        .as_ref()
+        .map(|name| {
+            format!(
+                "<cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName>",
+                e(name)
+            )
+        })
+        .unwrap_or_default();
+    let contact = if company.telephone.is_some() || company.email.is_some() {
+        format!(
+            "<cac:Contact>{}<cbc:ElectronicMail>{}</cbc:ElectronicMail></cac:Contact>",
+            company
+                .telephone
+                .as_ref()
+                .map(|value| format!("<cbc:Telephone>{}</cbc:Telephone>", e(value)))
+                .unwrap_or_default(),
+            company.email.as_deref().map(e).unwrap_or_default()
+        )
+    } else {
+        String::new()
+    };
+    format!("<cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"6\">{}</cbc:ID></cac:PartyIdentification>{commercial_name}{address}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName><cbc:CompanyID schemeID=\"6\">{}</cbc:CompanyID><cac:RegistrationAddress><cbc:AddressTypeCode listAgencyName=\"PE:SUNAT\" listName=\"Establecimientos anexos\">0000</cbc:AddressTypeCode></cac:RegistrationAddress></cac:PartyLegalEntity>{contact}</cac:Party>",
+         e(&company.ruc), e(&company.name), e(&company.ruc))
 }
 fn client_party(client: &crate::model::Client) -> String {
     format!("<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName><cbc:CompanyID schemeID=\"{}\">{}</cbc:CompanyID></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>",
@@ -195,6 +241,9 @@ fn header(
     detraccion: Option<&Detraccion>,
     perception: Option<&Perception>,
     retention: Option<&Retention>,
+    delivery_address: Option<&crate::model::Address>,
+    incoterm: Option<&str>,
+    sales_agent: Option<&crate::model::Agent>,
     extra: &str,
 ) -> String {
     let (subtotal, tax) = total(items);
@@ -266,6 +315,7 @@ fn header(
     };
     let payment_details =
         payment_extras(payment_means, detraccion, perception, retention, currency);
+    let delivery_details = delivery_extras(delivery_address, incoterm, sales_agent);
     let optional = format!(
         "{}{}{}{}",
         issue_time
@@ -308,7 +358,7 @@ fn header(
         extra,
         party(company),
         client_party(client),
-         format!("{payment_details}{payment_terms}"),
+            format!("{delivery_details}{payment_details}{payment_terms}"),
          allowance_charges(charges, discounts, currency),
         e(currency),
         money(tax),
@@ -361,6 +411,9 @@ impl Document for Invoice {
             self.detraccion.as_ref(),
             self.perception.as_ref(),
             self.retention.as_ref(),
+            self.delivery_address.as_ref(),
+            self.incoterm.as_deref(),
+            self.sales_agent.as_ref(),
             "",
         ))
     }
@@ -408,6 +461,9 @@ impl Document for Note {
             self.detraccion.as_ref(),
             self.perception.as_ref(),
             self.retention.as_ref(),
+            self.delivery_address.as_ref(),
+            self.incoterm.as_deref(),
+            self.sales_agent.as_ref(),
             &extra,
         ))
     }
