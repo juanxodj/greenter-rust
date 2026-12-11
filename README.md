@@ -228,6 +228,17 @@ if let Some(ticket) = resultado.ticket {
 Consulta los ejemplos completos en `examples/summary.rs` y
 `examples/voided.rs`.
 
+Para ejecutarlos contra SUNAT BETA:
+
+```bash
+cargo run --example summary
+cargo run --example voided
+```
+
+Los ejemplos usan el certificado configurado mediante `GREENTER_PFX` y la
+contraseña SOL mediante `GREENTER_SOL_PASSWORD`. El resumen y la baja devuelven
+un ticket; `get_status()` consulta el resultado de SUNAT.
+
 ## API blocking
 
 Activa la feature `blocking`:

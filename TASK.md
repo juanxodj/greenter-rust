@@ -72,6 +72,7 @@ Greenter PHP, no en XML construido por ensayo y error.
 - [x] Alinear el orden UBL de notas con `notacr.xml.twig` de Greenter PHP.
 - [x] Validar XML bien formado y estructura UBL mínima antes de firmar mediante la feature opcional `validate-xml`.
 - [x] Añadir fixtures XML/CDR estructurales y tests de firma.
+- [x] Ejecutar test de firma real con el certificado demo PFX.
 
 ## Pendiente
 
