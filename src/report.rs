@@ -11,7 +11,7 @@ use qrcode::{render::svg, QrCode};
 #[cfg(feature = "pdf")]
 use printpdf::{
     BuiltinFont, Color as PdfColor, Mm, Op, PaintMode, PdfDocument, PdfFontHandle, PdfPage,
-    PdfSaveOptions, Point, Pt, Rect, Rgb, TextItem, WindingOrder,
+    PdfSaveOptions, Point, Pt, Rect, Rgb, TextItem, TextMatrix, WindingOrder,
 };
 
 /// Page format for the printed representation.
@@ -500,7 +500,19 @@ struct PdfPainter {
     margin: f32,
     width: f32,
     fixed_height: Option<f32>,
+    ink: (f32, f32, f32),
 }
+
+#[cfg(feature = "pdf")]
+const DARK: (f32, f32, f32) = (0.09, 0.13, 0.16);
+#[cfg(feature = "pdf")]
+const MUTED: (f32, f32, f32) = (0.34, 0.40, 0.45);
+#[cfg(feature = "pdf")]
+const WHITE: (f32, f32, f32) = (1.0, 1.0, 1.0);
+#[cfg(feature = "pdf")]
+const PALE: (f32, f32, f32) = (0.97, 0.98, 0.98);
+#[cfg(feature = "pdf")]
+const BORDER: (f32, f32, f32) = (0.84, 0.87, 0.87);
 
 #[cfg(feature = "pdf")]
 enum PdfElement {
@@ -510,12 +522,14 @@ enum PdfElement {
         text: String,
         size: f32,
         bold: bool,
+        color: (f32, f32, f32),
     },
     Rect {
         x: f32,
         ty: f32,
         width: f32,
         height: f32,
+        color: (f32, f32, f32),
     },
 }
 
@@ -535,6 +549,7 @@ impl PdfPainter {
             margin,
             width,
             fixed_height,
+            ink: DARK,
         }
     }
 
@@ -575,6 +590,30 @@ impl PdfPainter {
         line_total: &str,
         igv: &str,
     ) {
+        if self.format == PageFormat::Ticket80 {
+            for (position, chunk) in wrap_words(description, 33).iter().enumerate() {
+                self.ensure_space(3.4);
+                if position == 0 {
+                    self.push_text(4.0, &index.to_string(), 7.0, false, 4);
+                }
+                self.push_text(9.0, chunk, 7.0, false, 33);
+                self.ty += 3.4;
+            }
+            self.line(
+                &format!("Cant.: {quantity}   V.Unit.: {unit_price}"),
+                6.0,
+                false,
+            );
+            self.line(
+                &format!("Valor venta: {line_total}   IGV: {igv}"),
+                6.0,
+                false,
+            );
+            self.ensure_space(1.5);
+            self.band(self.ty + 0.3, 0.2, BORDER);
+            self.gap(1.5);
+            return;
+        }
         let (index_x, description_x, quantity_x, unit_x, total_x, igv_x) =
             sale_columns(self.format);
         let size = 7.0;
@@ -595,6 +634,9 @@ impl PdfPainter {
             }
             self.ty += size * 0.45;
         }
+        self.ensure_space(1.5);
+        self.band(self.ty + 0.3, 0.2, BORDER);
+        self.gap(1.5);
     }
 
     fn gap(&mut self, millimeters: f32) {
@@ -608,7 +650,53 @@ impl PdfPainter {
             text: fit(text, max),
             size,
             bold,
+            color: self.ink,
         });
+    }
+
+    fn band(&mut self, y: f32, height: f32, color: (f32, f32, f32)) {
+        self.current.push(PdfElement::Rect {
+            x: self.margin,
+            ty: y,
+            width: self.width - 2.0 * self.margin,
+            height,
+            color,
+        });
+    }
+
+    fn rule(&mut self, color: (f32, f32, f32)) {
+        self.band(self.ty, 0.4, color);
+        self.gap(2.0);
+    }
+
+    fn section(&mut self, label: &str) {
+        self.gap(3.0);
+        self.ensure_space(8.0);
+        let top = self.ty - 2.0;
+        self.band(top, 8.0, PALE);
+        self.ink = MUTED;
+        self.line(label, 8.0, true);
+        self.ink = DARK;
+        self.gap(1.0);
+    }
+
+    fn table_header(&mut self, columns: &[(f32, &str)]) {
+        self.ensure_space(7.0);
+        self.band(self.ty - 2.0, 7.5, DARK);
+        self.ink = WHITE;
+        self.row(columns, 7.0, true);
+        self.ink = DARK;
+        self.gap(2.0);
+    }
+
+    fn total(&mut self, label: &str) {
+        self.ensure_space(11.0);
+        self.gap(4.0);
+        self.band(self.ty - 2.0, 8.0, DARK);
+        self.ink = WHITE;
+        self.line(label, 10.0, true);
+        self.ink = DARK;
+        self.gap(2.0);
     }
 
     fn qr(&mut self, payload: &str, size: f32) -> Result<()> {
@@ -628,6 +716,7 @@ impl PdfPainter {
                     ty: y0 + row as f32 * module,
                     width: module,
                     height: module,
+                    color: DARK,
                 });
             }
         }
@@ -715,7 +804,33 @@ fn fit(text: &str, max: usize) -> String {
 
 #[cfg(feature = "pdf")]
 fn render_elements(elements: Vec<PdfElement>, page_height: f32) -> Vec<Op> {
-    let mut ops = vec![Op::StartTextSection];
+    let mut ops = Vec::new();
+    // Backgrounds and rules must be painted before the text they frame.
+    for element in &elements {
+        if let PdfElement::Rect {
+            x,
+            ty,
+            width,
+            height,
+            color,
+        } = element
+        {
+            ops.push(Op::SetFillColor {
+                col: PdfColor::Rgb(Rgb::new(color.0, color.1, color.2, None)),
+            });
+            ops.push(Op::DrawRectangle {
+                rectangle: Rect {
+                    x: Mm(*x).into(),
+                    y: Mm(page_height - *ty - *height).into(),
+                    width: Mm(*width).into(),
+                    height: Mm(*height).into(),
+                    mode: Some(PaintMode::Fill),
+                    winding_order: Some(WindingOrder::NonZero),
+                },
+            });
+        }
+    }
+    ops.push(Op::StartTextSection);
     for element in &elements {
         if let PdfElement::Text {
             x,
@@ -723,6 +838,7 @@ fn render_elements(elements: Vec<PdfElement>, page_height: f32) -> Vec<Op> {
             text,
             size,
             bold,
+            color,
         } = element
         {
             let font = if *bold {
@@ -730,12 +846,16 @@ fn render_elements(elements: Vec<PdfElement>, page_height: f32) -> Vec<Op> {
             } else {
                 BuiltinFont::Helvetica
             };
-            ops.push(Op::SetTextCursor {
-                pos: Point::new(Mm(*x), Mm(page_height - *ty - *size * 0.35)),
+            let pos = Point::new(Mm(*x), Mm(page_height - *ty - *size * 0.35));
+            ops.push(Op::SetTextMatrix {
+                matrix: TextMatrix::Translate(pos.x, pos.y),
             });
             ops.push(Op::SetFont {
                 font: PdfFontHandle::Builtin(font),
                 size: Pt(*size),
+            });
+            ops.push(Op::SetFillColor {
+                col: PdfColor::Rgb(Rgb::new(color.0, color.1, color.2, None)),
             });
             ops.push(Op::ShowText {
                 items: vec![TextItem::Text(text.clone())],
@@ -743,29 +863,6 @@ fn render_elements(elements: Vec<PdfElement>, page_height: f32) -> Vec<Op> {
         }
     }
     ops.push(Op::EndTextSection);
-    for element in elements {
-        if let PdfElement::Rect {
-            x,
-            ty,
-            width,
-            height,
-        } = element
-        {
-            ops.push(Op::SetFillColor {
-                col: PdfColor::Rgb(Rgb::new(0.0, 0.0, 0.0, None)),
-            });
-            ops.push(Op::DrawRectangle {
-                rectangle: Rect {
-                    x: Mm(x).into(),
-                    y: Mm(page_height - ty - height).into(),
-                    width: Mm(width).into(),
-                    height: Mm(height).into(),
-                    mode: Some(PaintMode::Fill),
-                    winding_order: Some(WindingOrder::NonZero),
-                },
-            });
-        }
-    }
     ops
 }
 
@@ -798,6 +895,7 @@ pub fn render_pdf_retention(retention: &Retention, options: &ReportOptions) -> R
         pdf.line(&view.company_address, 7.0, false);
     }
     pdf.gap(3.0);
+    pdf.rule(DARK);
     pdf.line(&view.title, 11.0, true);
     pdf.line(
         &format!(
@@ -818,7 +916,7 @@ pub fn render_pdf_retention(retention: &Retention, options: &ReportOptions) -> R
         8.0,
         false,
     );
-    pdf.gap(2.0);
+    pdf.section("PROVEEDOR");
     pdf.line(&format!("Proveedor: {}", view.provider_name), 8.0, false);
     pdf.line(
         &format!("Documento: {}", view.provider_document),
@@ -829,11 +927,10 @@ pub fn render_pdf_retention(retention: &Retention, options: &ReportOptions) -> R
         pdf.line(&view.provider_address, 7.0, false);
     }
     pdf.gap(2.0);
-    pdf.line(
+    pdf.table_header(&[(
+        pdf.margin,
         "DOCUMENTO        EMISIÓN      TOTAL    RETENIDO      NETO",
-        7.0,
-        true,
-    );
+    )]);
     for detail in &view.details {
         pdf.line(
             &format!(
@@ -854,7 +951,7 @@ pub fn render_pdf_retention(retention: &Retention, options: &ReportOptions) -> R
     if view.has_rounding {
         pdf.line(&format!("Redondeo: {}", view.rounding), 8.0, false);
     }
-    pdf.line(&format!("TOTAL PAGADO: {}", view.paid), 10.0, true);
+    pdf.total(&format!("TOTAL PAGADO: {}", view.paid));
     if view.has_observation {
         pdf.line(&view.observation, 7.0, false);
     }
@@ -872,6 +969,7 @@ pub fn render_pdf_perception(perception: &Perception, options: &ReportOptions) -
         pdf.line(&view.company_address, 7.0, false);
     }
     pdf.gap(3.0);
+    pdf.rule(DARK);
     pdf.line(&view.title, 11.0, true);
     pdf.line(
         &format!(
@@ -892,7 +990,7 @@ pub fn render_pdf_perception(perception: &Perception, options: &ReportOptions) -
         8.0,
         false,
     );
-    pdf.gap(2.0);
+    pdf.section("PROVEEDOR");
     pdf.line(&format!("Proveedor: {}", view.provider_name), 8.0, false);
     pdf.line(
         &format!("Documento: {}", view.provider_document),
@@ -903,11 +1001,10 @@ pub fn render_pdf_perception(perception: &Perception, options: &ReportOptions) -
         pdf.line(&view.provider_address, 7.0, false);
     }
     pdf.gap(2.0);
-    pdf.line(
+    pdf.table_header(&[(
+        pdf.margin,
         "DOCUMENTO        EMISIÓN      TOTAL   PERCIBIDO    COBRADO",
-        7.0,
-        true,
-    );
+    )]);
     for detail in &view.details {
         pdf.line(
             &format!(
@@ -928,7 +1025,7 @@ pub fn render_pdf_perception(perception: &Perception, options: &ReportOptions) -
     if view.has_rounding {
         pdf.line(&format!("Redondeo: {}", view.rounding), 8.0, false);
     }
-    pdf.line(&format!("TOTAL COBRADO: {}", view.collected), 10.0, true);
+    pdf.total(&format!("TOTAL COBRADO: {}", view.collected));
     if view.has_observation {
         pdf.line(&view.observation, 7.0, false);
     }
@@ -962,6 +1059,7 @@ fn pdf_sale(view: &SaleTemplate, options: &ReportOptions) -> Result<Vec<u8>> {
         pdf.line(&view.company_address, 7.0, false);
     }
     pdf.gap(3.0);
+    pdf.rule(DARK);
     pdf.line(&view.title, 11.0, true);
     pdf.line(
         &format!(
@@ -981,27 +1079,27 @@ fn pdf_sale(view: &SaleTemplate, options: &ReportOptions) -> Result<Vec<u8>> {
         pdf.line(&format!("Vencimiento: {}", view.due_date), 8.0, false);
     }
     pdf.line(&format!("Moneda: {}", view.currency), 8.0, false);
-    pdf.gap(2.0);
+    pdf.section("CLIENTE");
     pdf.line(&format!("Cliente: {}", view.client_name), 8.0, false);
     pdf.line(&format!("Documento: {}", view.client_document), 8.0, false);
     if view.is_note {
         pdf.line(&format!("Referencia: {}", view.reference), 8.0, false);
         pdf.line(&format!("Motivo: {}", view.reason), 8.0, false);
     }
-    pdf.gap(2.0);
+    pdf.gap(3.0);
     let (index_x, description_x, quantity_x, unit_x, total_x, igv_x) = sale_columns(options.format);
-    pdf.row(
-        &[
+    if options.format == PageFormat::Ticket80 {
+        pdf.table_header(&[(index_x, "#"), (description_x, "DESCRIPCIÓN")]);
+    } else {
+        pdf.table_header(&[
             (index_x, "#"),
             (description_x, "DESCRIPCIÓN"),
             (quantity_x, "CANT."),
             (unit_x, "V.UNIT."),
             (total_x, "TOTAL"),
             (igv_x, "IGV"),
-        ],
-        7.0,
-        true,
-    );
+        ]);
+    }
     for line in &view.lines {
         pdf.wrapped_row(
             line.index,
@@ -1024,7 +1122,7 @@ fn pdf_sale(view: &SaleTemplate, options: &ReportOptions) -> Result<Vec<u8>> {
     if view.has_prepaid {
         pdf.line(&format!("Anticipos: -{}", view.prepaid), 8.0, false);
     }
-    pdf.line(&format!("TOTAL A PAGAR: {}", view.total), 10.0, true);
+    pdf.total(&format!("TOTAL A PAGAR: {}", view.total));
     if view.has_legend {
         pdf.line(&view.legend, 7.0, false);
     }
@@ -1076,7 +1174,82 @@ fn qr_svg(payload: &str) -> Result<String> {
 
 #[cfg(all(test, feature = "pdf"))]
 mod pdf_tests {
-    use super::{PageFormat, PdfElement, PdfPainter};
+    use super::{PageFormat, PdfElement, PdfPainter, DARK, WHITE};
+    use printpdf::{Op, TextMatrix};
+
+    #[test]
+    fn text_positions_are_absolute_on_the_pdf_page() {
+        let mut pdf = PdfPainter::new(PageFormat::A4);
+        pdf.line("Empresa", 13.0, true);
+        pdf.line("RUC 123", 8.0, false);
+        pdf.line("TOTAL A PAGAR: 118.00", 10.0, true);
+        let ops = super::render_elements(pdf.current, 297.0);
+        let positions = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::SetTextMatrix {
+                    matrix: TextMatrix::Translate(x, y),
+                } => Some((x.0, y.0)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(positions.len(), 3);
+        assert!(positions
+            .iter()
+            .all(|(x, _)| (*x - positions[0].0).abs() < 0.01));
+        assert!(positions.windows(2).all(|pair| pair[0].1 > pair[1].1));
+        assert!(!ops.iter().any(|op| matches!(op, Op::SetTextCursor { .. })));
+    }
+
+    #[test]
+    fn styled_header_and_total_keep_white_text_over_dark_bands() {
+        let mut pdf = PdfPainter::new(PageFormat::A4);
+        pdf.table_header(&[(14.0, "DESCRIPCIÓN")]);
+        pdf.total("TOTAL A PAGAR: 118.00");
+        let bands = pdf
+            .current
+            .iter()
+            .filter(|element| matches!(element, PdfElement::Rect { color, .. } if *color == DARK))
+            .count();
+        let white_labels = pdf
+            .current
+            .iter()
+            .filter(|element| matches!(element, PdfElement::Text { color, .. } if *color == WHITE))
+            .count();
+        assert_eq!(bands, 2);
+        assert_eq!(white_labels, 2);
+        let ops = super::render_elements(pdf.current, 297.0);
+        let first_text = ops
+            .iter()
+            .position(|op| matches!(op, Op::StartTextSection))
+            .unwrap();
+        assert!(ops[..first_text]
+            .iter()
+            .any(|op| matches!(op, Op::DrawRectangle { .. })));
+    }
+
+    #[test]
+    fn ticket_prints_amounts_on_separate_lines() {
+        let mut pdf = PdfPainter::new(PageFormat::Ticket80);
+        pdf.wrapped_row(
+            1,
+            "Servicio de consultoría",
+            "1.00 NIU",
+            "100.00",
+            "100.00",
+            "18.00",
+        );
+        let text = pdf
+            .current
+            .iter()
+            .filter_map(|element| match element {
+                PdfElement::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(text.iter().any(|line| line.contains("V.Unit.: 100.00")));
+        assert!(text.iter().any(|line| line.contains("IGV: 18.00")));
+    }
 
     #[test]
     fn a4_layout_paginates() {
