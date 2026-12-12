@@ -1,5 +1,9 @@
 # TASK — Migración Greenter PHP → Rust
 
+> **Publicación pausada:** no subir nuevas versiones a crates.io por ahora.
+> El tag `v0.8.1` existe, pero su publicación falló por el límite `429` de
+> crates.io y no debe reintentarse hasta que el usuario lo indique.
+
 ## Alcance funcional obligatorio
 
 - [x] Facturas (`01`).
