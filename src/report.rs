@@ -10,7 +10,8 @@ use qrcode::{render::svg, QrCode};
 
 #[cfg(feature = "pdf")]
 use printpdf::{
-    BuiltinFont, Mm, Op, PdfDocument, PdfFontHandle, PdfPage, PdfSaveOptions, Point, Pt, TextItem,
+    BuiltinFont, Color as PdfColor, Mm, Op, PaintMode, PdfDocument, PdfFontHandle, PdfPage,
+    PdfSaveOptions, Point, Pt, Rect, Rgb, TextItem, WindingOrder,
 };
 
 /// Page format for the printed representation.
@@ -492,84 +493,257 @@ pub fn render_document(document: &ParsedDocument, options: &ReportOptions) -> Re
 
 #[cfg(feature = "pdf")]
 struct PdfPainter {
-    ops: Vec<Op>,
-    y: f32,
+    format: PageFormat,
+    pages: Vec<Vec<PdfElement>>,
+    current: Vec<PdfElement>,
+    ty: f32,
     margin: f32,
     width: f32,
-    height: f32,
+    fixed_height: Option<f32>,
+}
+
+#[cfg(feature = "pdf")]
+enum PdfElement {
+    Text {
+        x: f32,
+        ty: f32,
+        text: String,
+        size: f32,
+        bold: bool,
+    },
+    Rect {
+        x: f32,
+        ty: f32,
+        width: f32,
+        height: f32,
+    },
 }
 
 #[cfg(feature = "pdf")]
 impl PdfPainter {
     fn new(format: PageFormat) -> Self {
-        let (width, height, margin) = match format {
-            PageFormat::A4 => (210.0, 297.0, 14.0),
-            PageFormat::Ticket80 => (80.0, 300.0, 4.0),
+        let (width, fixed_height, margin) = match format {
+            PageFormat::A4 => (210.0, Some(297.0), 14.0),
+            PageFormat::Ticket80 => (80.0, None, 4.0),
         };
+        let start = margin;
         Self {
-            ops: vec![Op::StartTextSection],
-            y: height - margin,
+            format,
+            pages: Vec::new(),
+            current: Vec::new(),
+            ty: start,
             margin,
             width,
-            height,
+            fixed_height,
+        }
+    }
+
+    fn ensure_space(&mut self, needed: f32) {
+        let Some(height) = self.fixed_height else {
+            return;
+        };
+        if self.ty + needed > height - self.margin {
+            self.pages.push(std::mem::take(&mut self.current));
+            self.ty = self.margin;
         }
     }
 
     fn line(&mut self, text: &str, size: f32, bold: bool) {
-        if self.y < self.margin {
-            return;
+        self.ensure_space(size * 0.45);
+        let available = self.width - 2.0 * self.margin;
+        let max = (available / (size * 0.18)).max(8.0) as usize;
+        self.push_text(self.margin, text, size, bold, max);
+        self.ty += size * 0.45;
+    }
+
+    fn row(&mut self, columns: &[(f32, &str)], size: f32, bold: bool) {
+        self.ensure_space(size * 0.45);
+        for (x, text) in columns {
+            let available = self.width - self.margin - *x;
+            let max = (available / (size * 0.18)).max(4.0) as usize;
+            self.push_text(*x, text, size, bold, max);
         }
-        let font = if bold {
-            BuiltinFont::HelveticaBold
-        } else {
-            BuiltinFont::Helvetica
-        };
-        self.ops.push(Op::SetTextCursor {
-            pos: Point::new(Mm(self.margin), Mm(self.y)),
-        });
-        self.ops.push(Op::SetFont {
-            font: PdfFontHandle::Builtin(font),
-            size: Pt(size),
-        });
-        self.ops.push(Op::ShowText {
-            items: vec![TextItem::Text(self.fit(text, size))],
-        });
-        self.y -= size * 0.45;
+        self.ty += size * 0.45;
+    }
+
+    fn wrapped_row(
+        &mut self,
+        index: usize,
+        description: &str,
+        quantity: &str,
+        unit_price: &str,
+        line_total: &str,
+        igv: &str,
+    ) {
+        let (index_x, description_x, quantity_x, unit_x, total_x, igv_x) =
+            sale_columns(self.format);
+        let size = 7.0;
+        let description_width = quantity_x - description_x - 1.0;
+        let max = (description_width / (size * 0.18)).max(8.0) as usize;
+        let chunks = wrap_chars(description, max);
+        for (position, chunk) in chunks.iter().enumerate() {
+            self.ensure_space(size * 0.45);
+            self.push_text(index_x, &index.to_string(), size, false, 4);
+            self.push_text(description_x, chunk, size, false, max);
+            if position == 0 {
+                self.push_text(quantity_x, quantity, size, false, 10);
+                self.push_text(unit_x, unit_price, size, false, 12);
+                self.push_text(total_x, line_total, size, false, 12);
+                self.push_text(igv_x, igv, size, false, 8);
+            }
+            self.ty += size * 0.45;
+        }
     }
 
     fn gap(&mut self, millimeters: f32) {
-        self.y -= millimeters;
+        self.ty += millimeters;
     }
 
-    fn fit(&self, text: &str, size: f32) -> String {
-        let max = (((self.width - 2.0 * self.margin) / (size * 0.18)).max(12.0)) as usize;
-        let mut output = String::new();
-        let mut count = 0;
-        for character in text.chars() {
-            if character == '\n' {
-                output.push(' ');
-            } else if count < max {
-                output.push(character);
-                count += 1;
-            } else {
-                output.push_str("...");
-                break;
+    fn push_text(&mut self, x: f32, text: &str, size: f32, bold: bool, max: usize) {
+        self.current.push(PdfElement::Text {
+            x,
+            ty: self.ty,
+            text: fit(text, max),
+            size,
+            bold,
+        });
+    }
+
+    fn qr(&mut self, payload: &str, size: f32) -> Result<()> {
+        let code = QrCode::new(payload.as_bytes())
+            .map_err(|error| GreenterError::Validation(format!("cannot generate QR: {error}")))?;
+        let modules = code.width();
+        let module = size / modules as f32;
+        self.ensure_space(size + 2.0);
+        let x0 = self.margin;
+        let y0 = self.ty;
+        for (index, color) in code.to_colors().into_iter().enumerate() {
+            if color == qrcode::Color::Dark {
+                let row = index / modules;
+                let column = index % modules;
+                self.current.push(PdfElement::Rect {
+                    x: x0 + column as f32 * module,
+                    ty: y0 + row as f32 * module,
+                    width: module,
+                    height: module,
+                });
             }
         }
-        output
+        self.ty += size + 2.0;
+        Ok(())
     }
 
     fn finish(mut self, title: &str) -> Vec<u8> {
-        self.ops.push(Op::EndTextSection);
+        self.pages.push(self.current);
+        let height = self
+            .fixed_height
+            .unwrap_or_else(|| (self.ty + self.margin).max(60.0));
+        let pages = self
+            .pages
+            .into_iter()
+            .map(|elements| {
+                let ops = render_elements(elements, height);
+                PdfPage::new(Mm(self.width), Mm(height), ops)
+            })
+            .collect();
         let mut document = PdfDocument::new(title);
-        document.with_pages(vec![PdfPage::new(
-            Mm(self.width),
-            Mm(self.height),
-            self.ops,
-        )]);
+        document.with_pages(pages);
         let mut warnings = Vec::new();
         document.save(&PdfSaveOptions::default(), &mut warnings)
     }
+}
+
+#[cfg(feature = "pdf")]
+fn sale_columns(format: PageFormat) -> (f32, f32, f32, f32, f32, f32) {
+    match format {
+        PageFormat::A4 => (14.0, 24.0, 118.0, 138.0, 160.0, 186.0),
+        PageFormat::Ticket80 => (4.0, 9.0, 42.0, 50.0, 60.0, 70.0),
+    }
+}
+
+#[cfg(feature = "pdf")]
+fn wrap_chars(text: &str, max: usize) -> Vec<String> {
+    if text.is_empty() {
+        return vec![String::new()];
+    }
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    for character in text.chars() {
+        if current.chars().count() >= max {
+            chunks.push(current);
+            current = String::new();
+        }
+        current.push(character);
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+#[cfg(feature = "pdf")]
+fn fit(text: &str, max: usize) -> String {
+    let mut output: String = text.chars().take(max).collect();
+    if text.chars().count() > max {
+        output.push_str("...");
+    }
+    output
+}
+
+#[cfg(feature = "pdf")]
+fn render_elements(elements: Vec<PdfElement>, page_height: f32) -> Vec<Op> {
+    let mut ops = vec![Op::StartTextSection];
+    for element in &elements {
+        if let PdfElement::Text {
+            x,
+            ty,
+            text,
+            size,
+            bold,
+        } = element
+        {
+            let font = if *bold {
+                BuiltinFont::HelveticaBold
+            } else {
+                BuiltinFont::Helvetica
+            };
+            ops.push(Op::SetTextCursor {
+                pos: Point::new(Mm(*x), Mm(page_height - *ty - *size * 0.35)),
+            });
+            ops.push(Op::SetFont {
+                font: PdfFontHandle::Builtin(font),
+                size: Pt(*size),
+            });
+            ops.push(Op::ShowText {
+                items: vec![TextItem::Text(text.clone())],
+            });
+        }
+    }
+    ops.push(Op::EndTextSection);
+    for element in elements {
+        if let PdfElement::Rect {
+            x,
+            ty,
+            width,
+            height,
+        } = element
+        {
+            ops.push(Op::SetFillColor {
+                col: PdfColor::Rgb(Rgb::new(0.0, 0.0, 0.0, None)),
+            });
+            ops.push(Op::DrawRectangle {
+                rectangle: Rect {
+                    x: Mm(x).into(),
+                    y: Mm(page_height - ty - height).into(),
+                    width: Mm(width).into(),
+                    height: Mm(height).into(),
+                    mode: Some(PaintMode::Fill),
+                    winding_order: Some(WindingOrder::NonZero),
+                },
+            });
+        }
+    }
+    ops
 }
 
 #[cfg(feature = "pdf")]
@@ -792,25 +966,27 @@ fn pdf_sale(view: &SaleTemplate, options: &ReportOptions) -> Result<Vec<u8>> {
         pdf.line(&format!("Motivo: {}", view.reason), 8.0, false);
     }
     pdf.gap(2.0);
-    pdf.line(
-        "#  DESCRIPCIÓN                    CANT.   V.UNIT.   TOTAL   IGV",
+    let (index_x, description_x, quantity_x, unit_x, total_x, igv_x) = sale_columns(options.format);
+    pdf.row(
+        &[
+            (index_x, "#"),
+            (description_x, "DESCRIPCIÓN"),
+            (quantity_x, "CANT."),
+            (unit_x, "V.UNIT."),
+            (total_x, "TOTAL"),
+            (igv_x, "IGV"),
+        ],
         7.0,
         true,
     );
     for line in &view.lines {
-        pdf.line(
-            &format!(
-                "{}  {}  {} {}  {}  {}  {}",
-                line.index,
-                line.description,
-                line.quantity,
-                line.unit_code,
-                line.unit_price,
-                line.line_total,
-                line.igv
-            ),
-            7.0,
-            false,
+        pdf.wrapped_row(
+            line.index,
+            &line.description,
+            &format!("{} {}", line.quantity, line.unit_code),
+            &line.unit_price,
+            &line.line_total,
+            &line.igv,
         );
     }
     pdf.gap(2.0);
@@ -833,6 +1009,12 @@ fn pdf_sale(view: &SaleTemplate, options: &ReportOptions) -> Result<Vec<u8>> {
         pdf.line(&view.observation, 7.0, false);
     }
     if let Some(digest) = &options.digest_value {
+        let size = match options.format {
+            PageFormat::A4 => 28.0,
+            PageFormat::Ticket80 => 22.0,
+        };
+        pdf.gap(2.0);
+        pdf.qr(digest, size)?;
         pdf.line(&format!("Valor resumen: {digest}"), 6.0, false);
     }
     Ok(pdf.finish(&view.title))
@@ -867,4 +1049,67 @@ fn qr_svg(payload: &str) -> Result<String> {
     let code = QrCode::new(payload.as_bytes())
         .map_err(|error| GreenterError::Validation(format!("cannot generate QR: {error}")))?;
     Ok(code.render::<svg::Color>().min_dimensions(160, 160).build())
+}
+
+#[cfg(all(test, feature = "pdf"))]
+mod pdf_tests {
+    use super::{PageFormat, PdfElement, PdfPainter};
+
+    #[test]
+    fn a4_layout_paginates() {
+        let mut pdf = PdfPainter::new(PageFormat::A4);
+        for index in 0..200 {
+            pdf.line(&format!("line {index}"), 8.0, false);
+        }
+        assert!(pdf.pages.len() >= 2);
+        assert!(!pdf.current.is_empty());
+    }
+
+    #[test]
+    fn ticket_uses_dynamic_height() {
+        let mut pdf = PdfPainter::new(PageFormat::Ticket80);
+        for _ in 0..100 {
+            pdf.line("line", 7.0, false);
+        }
+        let bytes = pdf.finish("ticket");
+        assert!(bytes.starts_with(b"%PDF"));
+        let text = String::from_utf8_lossy(&bytes);
+        let start = text.find("/MediaBox[").expect("MediaBox") + "/MediaBox[".len();
+        let end = text[start..].find(']').expect("MediaBox end") + start;
+        let values = text[start..end]
+            .split_whitespace()
+            .filter_map(|value| value.parse::<f32>().ok())
+            .collect::<Vec<_>>();
+        assert_eq!(values.len(), 4);
+        assert!(values[2] > 200.0);
+        assert!(values[3] > 120.0);
+    }
+
+    #[test]
+    fn wrapped_rows_keep_amounts_and_grow_vertically() {
+        let mut pdf = PdfPainter::new(PageFormat::A4);
+        let start = pdf.ty;
+        pdf.wrapped_row(1, &"x".repeat(200), "1.00 NIU", "10.00", "10.00", "1.80");
+        let text_count = pdf
+            .current
+            .iter()
+            .filter(|element| matches!(element, PdfElement::Text { .. }))
+            .count();
+        assert!(text_count >= 5);
+        assert!(pdf.ty > start + 7.0);
+    }
+
+    #[test]
+    fn qr_adds_rectangles() {
+        let mut pdf = PdfPainter::new(PageFormat::A4);
+        let start = pdf.ty;
+        pdf.qr("demo-digest", 24.0).unwrap();
+        let rectangles = pdf
+            .current
+            .iter()
+            .filter(|element| matches!(element, PdfElement::Rect { .. }))
+            .count();
+        assert!(rectangles > 10);
+        assert!(pdf.ty > start + 20.0);
+    }
 }

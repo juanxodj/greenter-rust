@@ -215,6 +215,36 @@ fn renders_pdf_for_sale_and_withholding_documents() {
     );
 }
 
+#[cfg(feature = "pdf")]
+#[test]
+fn renders_multi_page_pdf_with_qr() {
+    let mut builder = Invoice::builder("F001-100", date(), company(), client());
+    for _ in 0..120 {
+        builder = builder.add_item(item());
+    }
+    let invoice = builder.build().unwrap();
+    let options = ReportOptions::new().digest_value("demo-digest");
+    let with_qr = greenter::report::render_pdf_invoice(&invoice, &options).unwrap();
+    let without_qr = greenter::report::render_pdf_invoice(&invoice, &ReportOptions::new()).unwrap();
+    assert!(with_qr.starts_with(b"%PDF"));
+    assert!(pdf_page_count(&with_qr) > 1);
+    assert!(with_qr.len() > without_qr.len());
+}
+
+#[cfg(feature = "pdf")]
+fn pdf_page_count(pdf: &[u8]) -> usize {
+    let text = String::from_utf8_lossy(pdf);
+    text.match_indices("/Count ")
+        .filter_map(|(index, _)| {
+            text[index + "/Count ".len()..]
+                .split(|character: char| !character.is_ascii_digit())
+                .next()
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 #[test]
 fn renders_retention_and_perception() {
     let retention = Retention {

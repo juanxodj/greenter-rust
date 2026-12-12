@@ -122,9 +122,6 @@ impl Greenter {
             .await?;
         let status = response.status();
         let body = response.text().await?;
-        if std::env::var_os("GREENTER_DEBUG_SOAP").is_some() {
-            eprintln!("status: {status}\nbody: {body}");
-        }
         interpret_bill_response(status, &body, parse_soap_response(&body)?)
     }
     pub async fn send_retention(&self, document: &Retention) -> Result<BillResult> {
@@ -530,6 +527,7 @@ fn interpret_status_cdr_response(
     let success = parsed.status_code.as_deref() == Some("0");
     let cdr_zip = parsed.application_response;
     let cdr = cdr_zip.as_deref().map(cdr::read_cdr_zip).transpose()?;
+    let success = success || cdr.is_some();
     Ok(StatusCdrResult {
         success,
         code: parsed.status_code,
@@ -733,7 +731,7 @@ mod tests {
         let zipped = zip_xml("cdr.xml", cdr_xml.as_bytes()).unwrap();
         let content = STANDARD.encode(zipped);
         let body = format!(
-            "<soap:Envelope><soap:Body><getStatusCdrResponse><statusCdr><content>{content}</content><statusCode>0</statusCode><statusMessage>Aceptado</statusMessage></statusCdr></getStatusCdrResponse></soap:Body></soap:Envelope>"
+            "<soap:Envelope><soap:Body><getStatusCdrResponse><statusCdr><content>{content}</content><statusCode>0004</statusCode><statusMessage>La constancia existe</statusMessage></statusCdr></getStatusCdrResponse></soap:Body></soap:Envelope>"
         );
         let result = interpret_status_cdr_response(
             StatusCode::OK,
@@ -742,9 +740,27 @@ mod tests {
         )
         .unwrap();
         assert!(result.success);
+        assert_eq!(result.code.as_deref(), Some("0004"));
         assert!(result.cdr_zip.is_some());
         let cdr = result.cdr.expect("CDR should be parsed");
         assert_eq!(cdr.code.as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn status_cdr_code_0004_without_content_is_not_success() {
+        let body = r#"
+            <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+              <soap:Body><getStatusCdrResponse><statusCdr>
+                <statusCode>0004</statusCode>
+                <statusMessage>La constancia no existe</statusMessage>
+              </statusCdr></getStatusCdrResponse></soap:Body>
+            </soap:Envelope>
+        "#;
+        let result =
+            interpret_status_cdr_response(StatusCode::OK, body, parse_soap_response(body).unwrap())
+                .unwrap();
+        assert!(!result.success);
+        assert_eq!(result.code.as_deref(), Some("0004"));
     }
 
     #[test]

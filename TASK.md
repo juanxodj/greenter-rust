@@ -345,6 +345,30 @@ Observaciones menores; ninguna afecta a la aceptación actual en SUNAT BETA.
   `.github/actions/prepare-xsd`, que descarga UBL 2.1 y SUNAT 2.0 con checksum
   antes de ejecutar los tests.
 
+## Backlog de revisión (quinta revisión 2026-12-11, v0.8.0)
+
+### Q1 — Importantes
+
+- [x] **Paginación del PDF**: `PdfPainter` pagina en A4 y calcula el alto
+  dinámico del ticket. Tests con 200 líneas A4 y ticket largo.
+- [x] **Columnas fijas y descripciones en varias líneas**: las líneas usan
+  posiciones X fijas y la descripción se reparte en varias filas; los importes
+  quedan en la primera. Test con descripción de 200 caracteres.
+- [x] **Éxito de `getStatusCdr`**: `success` se basa en que llegue el CDR o en
+  `statusCode = 0`. Tests con `0004` con contenido, `0004` sin contenido y `0`.
+- [ ] Verificar `getStatusCdr` con una consulta real en producción; requiere un
+  comprobante válido ya emitido.
+
+### Q2 — Menores
+
+- [x] **QR en el PDF**: se dibuja la matriz de `qrcode` como rectángulos.
+- [x] **Columnas alineadas en el PDF**: resuelto con las columnas fijas de Q1.
+- [x] **Código de depuración en `send_to`**: eliminado `GREENTER_DEBUG_SOAP`.
+- [x] **API de `amount_in_words`**: se añadió `amount_in_words_currency()` y
+  `legend_1000_currency()` con `Currency` y error para montos negativos; se
+  mantiene la API anterior.
+- [x] **Releases**: Q1/Q2 se agrupan en `0.8.1` en lugar de varias versiones.
+
 ## Roadmap de paridad con Greenter PHP (2026-12-11)
 
 Comparación con https://github.com/thegreenter/greenter y https://greenter.dev.

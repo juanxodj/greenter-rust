@@ -1,4 +1,9 @@
-use crate::{model::Legend, ubl::rounded};
+use crate::{
+    catalog::Currency,
+    error::{GreenterError, Result},
+    model::Legend,
+    ubl::rounded,
+};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
@@ -60,6 +65,24 @@ pub fn legend_1000(amount: Decimal, currency_code: &str) -> Legend {
         code: "1000".into(),
         value: amount_in_words(amount, currency_code),
     }
+}
+
+/// Typed variant of [`amount_in_words`] that rejects negative amounts.
+pub fn amount_in_words_currency(amount: Decimal, currency: Currency) -> Result<String> {
+    if amount.is_sign_negative() {
+        return Err(GreenterError::Validation(
+            "amount in words cannot be negative".into(),
+        ));
+    }
+    Ok(amount_in_words(amount, currency.code()))
+}
+
+/// Typed variant of [`legend_1000`] that rejects negative amounts.
+pub fn legend_1000_currency(amount: Decimal, currency: Currency) -> Result<Legend> {
+    Ok(Legend {
+        code: "1000".into(),
+        value: amount_in_words_currency(amount, currency)?,
+    })
 }
 
 fn currency_name(code: &str) -> &str {
@@ -218,5 +241,21 @@ mod tests {
         let legend = legend_1000(dec!(118), "PEN");
         assert_eq!(legend.code, "1000");
         assert_eq!(legend.value, "SON CIENTO DIECIOCHO CON 00/100 SOLES");
+    }
+
+    #[test]
+    fn typed_helpers_reject_negative_amounts() {
+        use crate::catalog::Currency;
+
+        assert!(super::amount_in_words_currency(dec!(-1), Currency::Pen).is_err());
+        assert_eq!(
+            super::amount_in_words_currency(dec!(118), Currency::Pen).unwrap(),
+            "SON CIENTO DIECIOCHO CON 00/100 SOLES"
+        );
+        let legend = super::legend_1000_currency(dec!(118), Currency::Usd).unwrap();
+        assert_eq!(
+            legend.value,
+            "SON CIENTO DIECIOCHO CON 00/100 DÓLARES AMERICANOS"
+        );
     }
 }

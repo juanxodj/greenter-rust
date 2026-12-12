@@ -356,10 +356,7 @@ impl Invoice {
 
     /// SUNAT legend `1000` with the total amount in words.
     pub fn legend_1000(&self) -> crate::error::Result<Legend> {
-        Ok(crate::letters::legend_1000(
-            self.total()?,
-            self.currency.code(),
-        ))
+        crate::letters::legend_1000_currency(self.total()?, self.currency.clone())
     }
 
     /// Builds the SUNAT QR payload using the digest of the signed XML.
@@ -610,10 +607,7 @@ impl Note {
 
     /// SUNAT legend `1000` with the total amount in words.
     pub fn legend_1000(&self) -> crate::error::Result<Legend> {
-        Ok(crate::letters::legend_1000(
-            self.total()?,
-            self.currency.code(),
-        ))
+        crate::letters::legend_1000_currency(self.total()?, self.currency.clone())
     }
 
     /// Builds the SUNAT QR payload using the digest of the signed XML.

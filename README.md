@@ -412,8 +412,9 @@ std::fs::write("factura.pdf", bytes)?;
 ```
 
 También existen `render_pdf_note`, `render_pdf_retention`,
-`render_pdf_perception` y `render_pdf_document`. El PDF incluye el valor
-resumen como texto cuando se proporciona el hash.
+`render_pdf_perception` y `render_pdf_document`. El PDF pagina automáticamente
+en A4, ajusta el alto del ticket, usa columnas fijas e incluye el QR cuando se
+proporciona el hash.
 
 Para generar archivos de muestra:
 
@@ -529,7 +530,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.8.0", features = ["xsd"] }
+greenter = { version = "0.8.1", features = ["xsd"] }
 ```
 
 ```rust
@@ -600,8 +601,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.8.0
-git push origin v0.8.0
+git tag v0.8.1
+git push origin v0.8.1
 ```
 
 El repositorio debe tener configurado el secreto

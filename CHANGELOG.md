@@ -2,6 +2,18 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.8.1] - 2026-12-12
+
+- PDF con paginación automática en A4, alto dinámico en ticket de 80 mm,
+  columnas fijas y descripciones en varias líneas.
+- QR dibujado en el PDF a partir de la matriz de `qrcode`.
+- `getStatusCdr` considera exitoso el resultado cuando llega el CDR o el código
+  es `0`; cubre `0004` y evita falsos negativos.
+- Eliminado el debug `GREENTER_DEBUG_SOAP`.
+- Añadidos `letters::amount_in_words_currency()` y
+  `letters::legend_1000_currency()` con `Currency` y rechazo de montos negativos;
+  la API anterior se mantiene.
+
 ## [0.8.0] - 2026-12-11
 
 - Nueva feature opcional `pdf` (requiere `report`) con generación de PDF
