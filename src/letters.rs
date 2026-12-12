@@ -42,7 +42,15 @@ const HUNDREDS: [&str; 10] = [
 
 /// Converts an amount to the text used by SUNAT legend `1000`, for example
 /// `SON CIENTO DIECIOCHO CON 00/100 SOLES`.
+#[deprecated(
+    since = "0.8.2",
+    note = "use `amount_in_words_currency` to avoid silent negative amounts"
+)]
 pub fn amount_in_words(amount: Decimal, currency_code: &str) -> String {
+    amount_in_words_raw(amount, currency_code)
+}
+
+fn amount_in_words_raw(amount: Decimal, currency_code: &str) -> String {
     let amount = rounded(amount.max(Decimal::ZERO));
     let integer = amount.trunc();
     let cents = rounded((amount - integer) * Decimal::from(100));
@@ -60,10 +68,14 @@ pub fn amount_in_words(amount: Decimal, currency_code: &str) -> String {
 }
 
 /// Builds the SUNAT legend `1000` with the amount in words.
+#[deprecated(
+    since = "0.8.2",
+    note = "use `legend_1000_currency` to avoid silent negative amounts"
+)]
 pub fn legend_1000(amount: Decimal, currency_code: &str) -> Legend {
     Legend {
         code: "1000".into(),
-        value: amount_in_words(amount, currency_code),
+        value: amount_in_words_raw(amount, currency_code),
     }
 }
 
@@ -74,7 +86,7 @@ pub fn amount_in_words_currency(amount: Decimal, currency: Currency) -> Result<S
             "amount in words cannot be negative".into(),
         ));
     }
-    Ok(amount_in_words(amount, currency.code()))
+    Ok(amount_in_words_raw(amount, currency.code()))
 }
 
 /// Typed variant of [`legend_1000`] that rejects negative amounts.
@@ -183,6 +195,7 @@ fn under_100(value: u16) -> String {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::{amount_in_words, legend_1000};
     use rust_decimal_macros::dec;

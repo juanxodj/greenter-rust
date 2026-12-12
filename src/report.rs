@@ -580,10 +580,12 @@ impl PdfPainter {
         let size = 7.0;
         let description_width = quantity_x - description_x - 1.0;
         let max = (description_width / (size * 0.18)).max(8.0) as usize;
-        let chunks = wrap_chars(description, max);
+        let chunks = wrap_words(description, max);
         for (position, chunk) in chunks.iter().enumerate() {
             self.ensure_space(size * 0.45);
-            self.push_text(index_x, &index.to_string(), size, false, 4);
+            if position == 0 {
+                self.push_text(index_x, &index.to_string(), size, false, 4);
+            }
             self.push_text(description_x, chunk, size, false, max);
             if position == 0 {
                 self.push_text(quantity_x, quantity, size, false, 10);
@@ -662,23 +664,44 @@ fn sale_columns(format: PageFormat) -> (f32, f32, f32, f32, f32, f32) {
 }
 
 #[cfg(feature = "pdf")]
-fn wrap_chars(text: &str, max: usize) -> Vec<String> {
-    if text.is_empty() {
+fn wrap_words(text: &str, max: usize) -> Vec<String> {
+    if text.trim().is_empty() {
         return vec![String::new()];
     }
-    let mut chunks = Vec::new();
+    let mut lines = Vec::new();
     let mut current = String::new();
-    for character in text.chars() {
-        if current.chars().count() >= max {
-            chunks.push(current);
-            current = String::new();
+    for word in text.split_whitespace() {
+        let word_len = word.chars().count();
+        if word_len > max {
+            if !current.is_empty() {
+                lines.push(std::mem::take(&mut current));
+            }
+            let mut chunk = String::new();
+            for character in word.chars() {
+                if chunk.chars().count() >= max {
+                    lines.push(std::mem::take(&mut chunk));
+                }
+                chunk.push(character);
+            }
+            current = chunk;
+            continue;
         }
-        current.push(character);
+        let separator = usize::from(!current.is_empty());
+        if current.chars().count() + separator + word_len > max {
+            lines.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
     }
     if !current.is_empty() {
-        chunks.push(current);
+        lines.push(current);
     }
-    chunks
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
 }
 
 #[cfg(feature = "pdf")]
@@ -1089,14 +1112,45 @@ mod pdf_tests {
     fn wrapped_rows_keep_amounts_and_grow_vertically() {
         let mut pdf = PdfPainter::new(PageFormat::A4);
         let start = pdf.ty;
-        pdf.wrapped_row(1, &"x".repeat(200), "1.00 NIU", "10.00", "10.00", "1.80");
-        let text_count = pdf
+        let description =
+            "operación acondicionada para pruebas de impresión con descripciones extensas";
+        pdf.wrapped_row(7, description, "1.00 NIU", "10.00", "10.00", "1.80");
+        let texts = pdf
             .current
             .iter()
-            .filter(|element| matches!(element, PdfElement::Text { .. }))
-            .count();
-        assert!(text_count >= 5);
-        assert!(pdf.ty > start + 7.0);
+            .filter_map(|element| match element {
+                PdfElement::Text { x, text, .. } => Some((*x, text.as_str())),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(texts.len() >= 5);
+        assert_eq!(
+            texts
+                .iter()
+                .filter(|(x, text)| *x == 14.0 && *text == "7")
+                .count(),
+            1
+        );
+        let description_text = texts
+            .iter()
+            .filter(|(x, _)| *x == 24.0)
+            .map(|(_, text)| *text)
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(description_text, description);
+        assert!(pdf.ty > start + 3.0);
+    }
+
+    #[test]
+    fn wraps_by_words_and_only_splits_unfit_words() {
+        assert_eq!(
+            super::wrap_words("operación acondicionada", 14),
+            vec!["operación", "acondicionada"]
+        );
+        assert_eq!(
+            super::wrap_words(&"x".repeat(25), 10),
+            vec!["xxxxxxxxxx", "xxxxxxxxxx", "xxxxx"]
+        );
     }
 
     #[test]

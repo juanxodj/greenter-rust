@@ -2,6 +2,16 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.8.2] - 2026-12-12
+
+- `getStatusCdr` usa `cdr.is_accepted()`: un CDR rechazado ya no se reporta como
+  éxito. Test con CDR `2326`.
+- PDF: ajuste por palabras, sin partir palabras cuando caben; el índice solo se
+  imprime en la primera fila de una descripción multilínea.
+- `amount_in_words(&str)` y `legend_1000(&str)` quedan deprecados en favor de
+  las variantes con `Currency` y `Result`.
+- Versión preparada en `master`, **sin publicar** por indicación del usuario.
+
 ## [0.8.1] - 2026-12-12
 
 - PDF con paginación automática en A4, alto dinámico en ticket de 80 mm,

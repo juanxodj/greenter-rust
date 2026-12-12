@@ -524,14 +524,18 @@ fn interpret_status_cdr_response(
             .unwrap_or_else(|| (status.to_string(), body.to_owned()));
         return Err(GreenterError::SoapFault { code, message });
     }
-    let success = parsed.status_code.as_deref() == Some("0");
+    let code = parsed.status_code;
+    let message = parsed.status_message;
     let cdr_zip = parsed.application_response;
     let cdr = cdr_zip.as_deref().map(cdr::read_cdr_zip).transpose()?;
-    let success = success || cdr.is_some();
+    let success = cdr
+        .as_ref()
+        .map(|value| value.is_accepted())
+        .unwrap_or_else(|| code.as_deref() == Some("0"));
     Ok(StatusCdrResult {
         success,
-        code: parsed.status_code,
-        message: parsed.status_message,
+        code,
+        message,
         cdr,
         cdr_zip,
     })
@@ -744,6 +748,28 @@ mod tests {
         assert!(result.cdr_zip.is_some());
         let cdr = result.cdr.expect("CDR should be parsed");
         assert_eq!(cdr.code.as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn status_cdr_rejected_is_not_success() {
+        let rejected = r#"<?xml version="1.0" encoding="UTF-8"?>
+<ApplicationResponse xmlns="urn:oasis:names:specification:ubl:schema:xsd:ApplicationResponse-2"><cac:DocumentResponse xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"><cac:Response><cbc:ReferenceID xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">F001-1</cbc:ReferenceID><cbc:ResponseCode xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">2326</cbc:ResponseCode><cbc:Description xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">RECHAZADO</cbc:Description></cac:Response></cac:DocumentResponse></ApplicationResponse>"#;
+        let zipped = zip_xml("cdr.xml", rejected.as_bytes()).unwrap();
+        let content = STANDARD.encode(zipped);
+        let body = format!(
+            "<soap:Envelope><soap:Body><getStatusCdrResponse><statusCdr><content>{content}</content><statusCode>0004</statusCode><statusMessage>La constancia existe</statusMessage></statusCdr></getStatusCdrResponse></soap:Body></soap:Envelope>"
+        );
+        let result = interpret_status_cdr_response(
+            StatusCode::OK,
+            &body,
+            parse_soap_response(&body).unwrap(),
+        )
+        .unwrap();
+        assert!(!result.success);
+        assert_eq!(
+            result.cdr.as_ref().and_then(|cdr| cdr.code.as_deref()),
+            Some("2326")
+        );
     }
 
     #[test]

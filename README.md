@@ -30,7 +30,7 @@ Agrega la crate a las dependencias de tu proyecto en `Cargo.toml`:
 
 ```toml
 [dependencies]
-greenter = "0.8.1"
+greenter = "0.8.2"
 ```
 
 Para usar directamente la rama `master` de GitHub:
@@ -300,7 +300,7 @@ También existen funciones específicas: `parse::invoice`, `parse::receipt`,
 Activa la feature opcional:
 
 ```toml
-greenter = { version = "0.8.1", features = ["report"] }
+greenter = { version = "0.8.2", features = ["report"] }
 ```
 
 Genera HTML para factura, boleta, notas, retención y percepción:
@@ -322,7 +322,7 @@ let html = report::render_invoice(&documento, &options)?;
 Para PDF, activa también la feature `pdf`:
 
 ```toml
-greenter = { version = "0.8.1", features = ["pdf"] }
+greenter = { version = "0.8.2", features = ["pdf"] }
 ```
 
 ```rust
@@ -433,7 +433,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.8.1", features = ["xsd"] }
+greenter = { version = "0.8.2", features = ["xsd"] }
 ```
 
 ```rust
@@ -507,8 +507,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.8.1
-git push origin v0.8.1
+git tag v0.8.2
+git push origin v0.8.2
 ```
 
 El repositorio debe tener configurado el secreto

@@ -1,10 +1,8 @@
 # TASK — Migración Greenter PHP → Rust
 
 > **Publicación pausada:** no subir nuevas versiones a crates.io por ahora.
-> El tag `v0.8.1` existe, pero su publicación falló por el límite `429` de
-> crates.io y no debe reintentarse hasta que el usuario lo indique.
-> El tag apunta a `853c630`; `master` avanzó con `ed42fc6` (README). Antes de
-> publicar, decidir si el tag debe moverse a `master`.
+> El tag `v0.8.1` no se moverá. La próxima publicación será `0.8.2` desde
+> `master` cuando el usuario lo indique; no reintentar `Publish` antes.
 
 ## Alcance funcional obligatorio
 
@@ -374,6 +372,22 @@ Observaciones menores; ninguna afecta a la aceptación actual en SUNAT BETA.
   `legend_1000_currency()` con `Currency` y error para montos negativos; se
   mantiene la API anterior.
 - [x] **Releases**: Q1/Q2 se agrupan en `0.8.1` en lugar de varias versiones.
+
+## Backlog de revisión (sexta revisión 2026-12-11, v0.8.1)
+
+Hallazgos menores; ninguno afecta el XML ni el envío a SUNAT.
+
+- [x] **Semántica de `success` en `getStatusCdr`**: `success` usa
+  `cdr.is_accepted()`; un CDR rechazado (`2xxx`) devuelve `false`. Test con CDR
+  `2326` empaquetado en ZIP.
+- [x] **Líneas partidas en el PDF**: el índice solo aparece en la primera fila,
+  `wrap_words()` corta por palabras y solo divide una palabra si no cabe sola.
+  Test con descripción larga y palabra que excede la columna.
+- [x] **Marcar la API anterior como obsoleta**: `amount_in_words(&str)` y
+  `legend_1000(&str)` están `#[deprecated]` desde `0.8.2`; se mantienen por
+  compatibilidad.
+- [x] **Tag `v0.8.1` fuera de `master`**: no se mueve el tag. La próxima
+  publicación será `0.8.2` desde `master` cuando se reanude crates.io.
 
 ## Roadmap de paridad con Greenter PHP (2026-12-11)
 
