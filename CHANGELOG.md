@@ -12,6 +12,7 @@ Todos los cambios relevantes de `greenter` se documentan en este archivo.
   cuando se proporciona el `DigestValue`.
 - Ejemplo `examples/report.rs` para generar HTML y PDF de muestra en
   `out/reports/`.
+- MSRV actualizado a **1.89** por dependencias transitivas de `printpdf`.
 
 ## [0.7.0] - 2026-12-11
 

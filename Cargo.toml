@@ -8,7 +8,7 @@ repository = "https://github.com/juanxodj/greenter-rust"
 readme = "README.md"
 keywords = ["sunat", "peru", "electronic-invoicing", "ubl", "xml"]
 categories = ["api-bindings", "finance"]
-rust-version = "1.88"
+rust-version = "1.89"
 exclude = ["docs/", "TASK.md", ".github/", "examples/beta_r1.rs", "examples/beta_r2.rs", "examples/beta_r3.rs", "examples/beta_r4.rs", "scripts/"]
 
 [features]
