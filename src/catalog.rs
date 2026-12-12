@@ -1,69 +1,19 @@
-//! Common SUNAT error-code descriptions.
+//! SUNAT catalogs and return-code descriptions.
 
 use serde::{Deserialize, Serialize};
 
-/// Returns a human-readable description for a known SUNAT code.
+mod sunat_codes;
+
+/// Returns the description of a SUNAT error or observation in the
+/// `CódigosRetorno` table published on 25 November 2026.
 ///
 /// SUNAT can append a longer diagnostic to the SOAP fault; callers should
 /// preserve that diagnostic and use this catalog as the stable summary.
 pub fn sunat_error_description(code: &str) -> Option<&'static str> {
-    let code = code.rsplit('.').next().unwrap_or(code);
-    Some(match code {
-        "0100" => "El sistema no puede responder su solicitud",
-        "0101" => "El encabezado de seguridad es incorrecto",
-        "0102" => "Usuario o contraseña incorrectos",
-        "0103" => "El usuario ingresado no existe",
-        "0104" => "La clave ingresada es incorrecta",
-        "0105" => "El usuario no está activo",
-        "0106" => "El usuario no es válido",
-        "0109" => "El servicio de autenticación no está disponible",
-        "0110" => "No se pudo obtener la información del tipo de usuario",
-        "0111" => "El usuario no tiene perfil para enviar comprobantes electrónicos",
-        "0112" => "El usuario debe ser secundario",
-        "0113" => "El usuario no está afiliado a Factura Electrónica",
-        "0151" => "El nombre del archivo ZIP es incorrecto",
-        "0152" => "No se puede enviar un resumen por este método",
-        "0153" => "No se puede enviar un archivo por lotes por este método",
-        "0154" => "El RUC del archivo no corresponde al usuario emisor",
-        "0155" => "El archivo ZIP está vacío",
-        "0156" => "El archivo ZIP está corrupto",
-        "0157" => "El archivo ZIP no contiene comprobantes",
-        "0158" => "El archivo ZIP contiene demasiados comprobantes",
-        "0159" => "El nombre del archivo XML es incorrecto",
-        "0160" => "El archivo XML está vacío",
-        "0161" => "El nombre del XML no coincide con el nombre del ZIP",
-        "0300" => "No se encontró la raíz del documento XML",
-        "0301" => "El elemento raíz del XML no está definido",
-        "0302" => "El código del tipo de comprobante no está registrado",
-        "0303" => "No existe el directorio de esquemas",
-        "0304" => "No existe el archivo de esquema",
-        "0305" => "El sistema no puede procesar el archivo XML",
-        "0306" => "No se puede leer o parsear el archivo XML",
-        "0307" => "No se pudo recuperar la constancia",
-        "0400" => "No tiene permiso para enviar casos de pruebas",
-        "0401" => "El caso de prueba no existe",
-        "0402" => "La numeración o nombre del documento ya fue enviado",
-        "0403" => "El documento afectado por la nota no existe",
-        "0404" => "El documento afectado por la nota está rechazado",
-        "1001" => "La serie-correlativo no cumple el formato del comprobante",
-        "1002" => "El XML no contiene información en el tag ID",
-        "1008" => "El comprobante no existe",
-        "2220" => "El ID del documento no coincide con el nombre del archivo",
-        "2221" => "El RUC no coincide con el RUC del nombre del archivo",
-        "2222" => "El contribuyente no está autorizado a emitir comprobantes electrónicos",
-        "2223" => "El archivo ya fue presentado anteriormente",
-        "2308" => "El tipo de documento de la baja es inválido",
-        "2367" => "El precio unitario no cumple el formato establecido",
-        "2368" => "El impuesto de la línea no cumple el formato establecido",
-        "2369" => "El valor de venta unitario no cumple el formato establecido",
-        "2370" => "El valor de venta de la línea no cumple el formato establecido",
-        "2371" => "Falta el código de afectación al IGV",
-        "2372" => "El impuesto de la línea no coincide con su subtotal",
-        "2992" => "Falta la tasa del tributo de la línea",
-        "4000" => "Error en la autenticación de SUNAT",
-        "4032" => "El certificado digital no es válido",
-        _ => return None,
-    })
+    let code = code.trim().rsplit('.').next()?;
+    let codes = sunat_codes::SUNAT_CODES;
+    let index = codes.binary_search_by_key(&code, |&(key, _)| key).ok()?;
+    Some(codes[index].1)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -574,6 +524,32 @@ mod tests {
             sunat_error_description("soap-env:Client.0151"),
             Some("El nombre del archivo ZIP es incorrecto")
         );
+    }
+
+    #[test]
+    fn looks_up_official_errors_and_observations() {
+        let codes = super::sunat_codes::SUNAT_CODES;
+        assert_eq!(codes.len(), 2077);
+        assert!(codes.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        assert_eq!(
+            sunat_error_description("4000"),
+            Some("El documento ya fue presentado anteriormente.")
+        );
+        assert_eq!(
+            sunat_error_description("4299"),
+            Some("La sumatoria del total valor de venta - operaciones gravadas de línea no corresponden al total")
+        );
+        assert!(sunat_error_description("0127").is_some());
+        assert_eq!(
+            sunat_error_description("2993"),
+            Some("La tasa de lGV/IVAP no es valida")
+        );
+        assert_eq!(
+            sunat_error_description("3462"),
+            Some("La tasa del IGV debe ser la misma en todas las líneas o ítems del documento")
+        );
+        assert_eq!(sunat_error_description("9999"), None);
+        assert_eq!(sunat_error_description("HTTP"), None);
     }
 
     #[test]

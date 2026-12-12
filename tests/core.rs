@@ -233,7 +233,7 @@ fn generates_invoice_and_note_specific_ubl_lines() {
         factor: Some(dec!(0.05)),
     })
     .installment(PaymentInstallment {
-        amount: dec!(113),
+        amount: dec!(91.82),
         due_date: Some(jiff::civil::date(2027, 1, 15)),
         currency: None,
     })
@@ -469,6 +469,7 @@ fn rounds_half_cent_away_from_zero_in_monetary_totals() {
     .add_item(Item {
         unit_price: dec!(0.125),
         tax_percent: dec!(0),
+        tax_affectation: TaxAffectation::Exonerated,
         charges: vec![],
         discounts: vec![],
         ..item()

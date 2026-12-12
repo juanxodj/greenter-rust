@@ -113,7 +113,7 @@ fn tax_category(affectation: TaxAffectation) -> TaxCategory {
     }
 }
 
-fn is_taxed(affectation: TaxAffectation) -> bool {
+pub(crate) fn is_taxed(affectation: TaxAffectation) -> bool {
     matches!(
         affectation,
         TaxAffectation::Taxed

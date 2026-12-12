@@ -89,8 +89,8 @@ fn rich_invoice() -> Invoice {
             authorization: Some("AUTH-1".into()),
         })
         .installment(PaymentInstallment {
-            amount: dec!(118),
-            due_date: Some(date()),
+            amount: dec!(108.32),
+            due_date: Some(date().tomorrow().unwrap()),
             currency: None,
         })
         .prepaid_payment(PrepaidPayment {

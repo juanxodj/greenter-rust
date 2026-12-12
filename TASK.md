@@ -449,10 +449,20 @@ y una prueba en BETA.
 
 ### Transversal
 
-- [ ] Completar `sunat_error_description` con la tabla oficial de errores y
-  observaciones (equivalente a `greenter/sunat-catalog`).
-- [ ] Incorporar más reglas oficiales de validación de SUNAT
-  (`reglas-validacion-sunat`) en `validation.rs`.
+- [x] Completar `sunat_error_description` con los 2.077 códigos de error y
+  observación de `CódigosRetorno` (SUNAT, 25/11/2026). Conserva los mismos
+  códigos de agosto y actualiza los mensajes `2993` y `3462`. Incluye todo el
+  catálogo comparado de Greenter `xcodes`; la tabla se puede regenerar con
+  `scripts/import-sunat-codes.py`.
+- [x] Incorporar reglas locales de SUNAT para factura, boleta y notas en
+  `validation.rs`: numeración, identificación, ítems, tributos, motivo de
+  notas, ajustes por línea y cuotas de factura. Incluye tasa uniforme de IGV
+  (`3462`), con la excepción NRUS de la boleta `0113`. Cubiertas con tests y XSD.
+- [ ] Verificar en BETA las reglas que dependen de padrones, tasas vigentes
+  o del comprobante referenciado. El archivo del 25/11/2026 programa para el
+  01/01/2027 el contraste de la tasa de IGV/IVAP vigente (`2993`) y cambios en
+  los subtotales; la validación local comprueba la tasa positiva y su coherencia,
+  sin confirmar la tasa vigente para cada régimen.
 - [x] Replicar en BETA los ejemplos de Greenter que aún no se han probado:
   exportación, contingencia, ICBPER, detracción y forma de pago a crédito.
   Validado con `examples/beta_r3.rs`: `F001-47032260`, `0001-47032261`,

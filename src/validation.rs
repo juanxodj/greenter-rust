@@ -1,7 +1,7 @@
 use crate::{
-    catalog::{Currency, DocumentIdType, DocumentType},
+    catalog::{Currency, DocumentIdType, DocumentType, TaxAffectation},
     error::{GreenterError, Result},
-    model::{Invoice, Item, Note, Perception, Retention, Reversion},
+    model::{Invoice, Item, Note, NoteKind, NoteReason, Perception, Retention, Reversion},
 };
 use quick_xml::{events::Event, Reader};
 use rust_decimal::Decimal;
@@ -82,9 +82,12 @@ fn split_document_id(id: &str) -> Result<(&str, u64)> {
             "document series must contain four letters or digits".into(),
         ));
     }
-    let number = number.parse::<u64>().map_err(|_| {
-        GreenterError::Validation("document number must contain only digits".into())
-    })?;
+    if number.is_empty() || number.len() > 8 || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(GreenterError::Validation(
+            "document number must contain 1 to 8 digits".into(),
+        ));
+    }
+    let number = number.parse::<u64>().expect("up to eight ASCII digits");
     if number == 0 {
         return Err(GreenterError::Validation(
             "document number must be greater than zero".into(),
@@ -94,16 +97,6 @@ fn split_document_id(id: &str) -> Result<(&str, u64)> {
 }
 
 fn validate_invoice_id(id: &str, document_type: &DocumentType) -> Result<()> {
-    let (series, _) = split_document_id(id)?;
-    if series.bytes().all(|byte| byte.is_ascii_digit()) {
-        // Contingency documents use a four-digit numeric series.
-        return Ok(());
-    }
-    if !series.as_bytes()[0].is_ascii_alphabetic() {
-        return Err(GreenterError::Validation(
-            "invoice series must start with a letter".into(),
-        ));
-    }
     let expected = match document_type {
         DocumentType::Invoice => 'F',
         DocumentType::Receipt => 'B',
@@ -113,6 +106,10 @@ fn validate_invoice_id(id: &str, document_type: &DocumentType) -> Result<()> {
             ))
         }
     };
+    let (series, _) = split_document_id(id)?;
+    if series.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Ok(());
+    }
     if !series.as_bytes()[0].eq_ignore_ascii_case(&(expected as u8)) {
         return Err(GreenterError::Validation(format!(
             "series {series} is inconsistent with document type {}",
@@ -138,7 +135,9 @@ fn validate_client(client_type: &DocumentIdType, number: &str) -> Result<()> {
             "customer document number cannot be empty when a document type is provided".into(),
         ));
     }
-    if matches!(client_type, DocumentIdType::TaxId) && number.len() != 11 {
+    if client_type.code() == "6"
+        && (number.len() != 11 || !number.bytes().all(|byte| byte.is_ascii_digit()))
+    {
         return Err(GreenterError::Validation(
             "customer RUC must contain 11 digits".into(),
         ));
@@ -146,27 +145,83 @@ fn validate_client(client_type: &DocumentIdType, number: &str) -> Result<()> {
     Ok(())
 }
 
-fn line_total(item: &crate::model::Item) -> Decimal {
-    let line = crate::ubl::line_amounts(item);
-    line.subtotal + line.igv + line.other_taxes
-}
-
-fn validate_items(items: &[Item]) -> Result<()> {
+fn validate_items(items: &[Item], nrus_receipt: bool) -> Result<()> {
+    if items.is_empty() {
+        return Err(GreenterError::Validation(
+            "document needs at least one item".into(),
+        ));
+    }
+    if items.len() > 999 {
+        return Err(GreenterError::Validation(
+            "line IDs are limited to three digits".into(),
+        ));
+    }
+    let mut igv_rate = None;
     for item in items {
+        if item.unit_code.trim().is_empty() {
+            return Err(GreenterError::Validation(
+                "item unit code is required".into(),
+            ));
+        }
         if item.quantity <= Decimal::ZERO {
             return Err(GreenterError::Validation(
                 "item quantity must be greater than zero".into(),
             ));
         }
-        if item.quantity.scale() > 10 {
+        if item.quantity.scale() > 10 || item.quantity >= Decimal::from(1_000_000_000_000u64) {
             return Err(GreenterError::Validation(
-                "item quantity supports at most 10 decimal places".into(),
+                "item quantity supports at most 12 integer digits and 10 decimal places".into(),
             ));
         }
-        if item.unit_price < Decimal::ZERO {
+        if item.unit_price < Decimal::ZERO
+            || crate::ubl::rounded(item.unit_price) >= Decimal::from(1_000_000_000_000u64)
+        {
             return Err(GreenterError::Validation(
-                "item unit price cannot be negative".into(),
+                "item unit price must be nonnegative and fit in 12 integer digits".into(),
             ));
+        }
+        if [item.isc_amount, item.icbper_amount, item.other_tax_amount]
+            .into_iter()
+            .flatten()
+            .any(|amount| amount < Decimal::ZERO)
+        {
+            return Err(GreenterError::Validation(
+                "item tax amounts cannot be negative".into(),
+            ));
+        }
+        if crate::ubl::is_taxed(item.tax_affectation) {
+            let rate = crate::ubl::rounded(item.tax_percent);
+            if item.tax_percent < Decimal::ZERO || rate >= Decimal::from(1000) {
+                return Err(GreenterError::Validation(
+                    "item tax rate must be nonnegative and fit in three integer digits".into(),
+                ));
+            }
+            let free = crate::ubl::is_free(item.tax_affectation);
+            let base = if free {
+                crate::ubl::rounded(item.quantity * item.unit_price)
+            } else {
+                crate::ubl::line_amounts(item).subtotal
+            };
+            if base <= Decimal::ZERO {
+                continue;
+            }
+            // Rule 2993: boletas NRUS are exempt for IGV/IVAP lines, but not for
+            // taxed free-of-charge lines.
+            if rate.is_zero() && (!nrus_receipt || free) {
+                return Err(GreenterError::Validation(
+                    "item tax rate must be positive when the taxable base is positive".into(),
+                ));
+            }
+            // Rule 3462: compare the IGV rate that will be written to the XML.
+            // IVAP uses its own rate; boletas NRUS are exempt.
+            if !nrus_receipt && item.tax_affectation != TaxAffectation::TaxedIvap {
+                if igv_rate.is_some_and(|previous| previous != rate) {
+                    return Err(GreenterError::Validation(
+                        "items with a positive IGV base must use the same IGV rate".into(),
+                    ));
+                }
+                igv_rate = Some(rate);
+            }
         }
     }
     Ok(())
@@ -174,52 +229,163 @@ fn validate_items(items: &[Item]) -> Result<()> {
 
 /// Validates business rules that apply before an invoice is serialized.
 pub fn validate_invoice(invoice: &Invoice) -> Result<()> {
-    validate_items(&invoice.items)?;
+    let nrus_receipt =
+        invoice.document_type == DocumentType::Receipt && invoice.operation_type.code() == "0113";
+    validate_items(&invoice.items, nrus_receipt)?;
+    if invoice
+        .items
+        .iter()
+        .any(|item| item.description.trim().is_empty() || item.description.chars().count() > 500)
+    {
+        return Err(GreenterError::Validation(
+            "item description must contain 1 to 500 characters".into(),
+        ));
+    }
     validate_ruc(&invoice.company.ruc)?;
     validate_invoice_id(&invoice.id, &invoice.document_type)?;
-    if !matches!(invoice.client.document_type, DocumentIdType::Other) {
+    let client_type = invoice.client.document_type.code();
+    if client_type != "0" {
         validate_client(
             &invoice.client.document_type,
             &invoice.client.document_number,
         )?;
     }
-
-    if matches!(invoice.document_type, DocumentType::Receipt)
-        && matches!(invoice.currency, Currency::Pen)
+    if invoice.document_type == DocumentType::Invoice
+        && client_type == "1"
+        && (invoice.client.document_number.len() != 8
+            || !invoice
+                .client
+                .document_number
+                .bytes()
+                .all(|byte| byte.is_ascii_digit()))
     {
-        let total: Decimal = invoice.items.iter().map(line_total).sum::<Decimal>()
-            + invoice
-                .charges
-                .iter()
-                .map(|value| value.amount)
-                .sum::<Decimal>()
-            - invoice
-                .discounts
-                .iter()
-                .map(|value| value.amount)
-                .sum::<Decimal>()
-            - invoice
-                .prepaid_payments
-                .iter()
-                .map(|value| value.amount)
-                .sum::<Decimal>();
-        if total > Decimal::from(700)
-            && (matches!(invoice.client.document_type, DocumentIdType::Other)
-                || invoice.client.document_number.trim().is_empty())
-        {
+        return Err(GreenterError::Validation(
+            "customer DNI must contain 8 digits".into(),
+        ));
+    }
+
+    if invoice.document_type == DocumentType::Invoice {
+        validate_line_adjustments(&invoice.items)?;
+    }
+    let anonymous_receipt = invoice.document_type == DocumentType::Receipt
+        && invoice.currency.code() == Currency::Pen.code()
+        && client_type == "0";
+    let credit_invoice =
+        invoice.document_type == DocumentType::Invoice && !invoice.installments.is_empty();
+    if invoice.installments.len() > 999 {
+        return Err(GreenterError::Validation(
+            "installment IDs are limited to three digits".into(),
+        ));
+    }
+    if anonymous_receipt || credit_invoice {
+        let total = crate::ubl::sale_totals(
+            &invoice.items,
+            &invoice.charges,
+            &invoice.discounts,
+            &invoice.prepaid_payments,
+        )?
+        .payable;
+        if anonymous_receipt && total > Decimal::from(700) {
             return Err(GreenterError::Validation(
                 "boleta over S/700 requires an identified customer".into(),
             ));
         }
+        if credit_invoice {
+            validate_invoice_installments(invoice, total)?;
+        }
+    }
+    Ok(())
+}
+
+// Rule 3290: compare amounts and the factor at the precision emitted in UBL.
+fn validate_line_adjustments(items: &[Item]) -> Result<()> {
+    for adjustment in items
+        .iter()
+        .flat_map(|item| item.charges.iter().chain(&item.discounts))
+    {
+        let Some(factor) = adjustment.factor.map(|factor| factor.trunc_with_scale(5)) else {
+            continue;
+        };
+        if factor > Decimal::ZERO {
+            let base = crate::ubl::rounded(adjustment.base_amount);
+            let amount = crate::ubl::rounded(adjustment.amount);
+            let within_tolerance = base
+                .checked_mul(factor)
+                .and_then(|expected| expected.checked_sub(amount))
+                .is_some_and(|difference| difference.abs() <= Decimal::ONE);
+            if !within_tolerance {
+                return Err(GreenterError::Validation(
+                    "item charge or discount amount differs from base times factor by more than 1"
+                        .into(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_invoice_installments(invoice: &Invoice, total: Decimal) -> Result<()> {
+    let requires_dates_and_total = invoice.client.document_type.code() == "6";
+    let mut installment_total = Decimal::ZERO;
+    for installment in &invoice.installments {
+        let amount = crate::ubl::rounded(installment.amount);
+        if amount <= Decimal::ZERO || amount > total {
+            return Err(GreenterError::Validation(
+                "installment must be positive and cannot exceed the invoice payable amount".into(),
+            ));
+        }
+        match installment.due_date {
+            None if requires_dates_and_total => {
+                return Err(GreenterError::Validation(
+                    "installment due date is required for a customer with RUC".into(),
+                ));
+            }
+            Some(date) if date <= invoice.issue_date => {
+                return Err(GreenterError::Validation(
+                    "installment due date must be after invoice issue date".into(),
+                ));
+            }
+            _ => {}
+        }
+        installment_total += amount;
+    }
+    if requires_dates_and_total && installment_total != total {
+        return Err(GreenterError::Validation(
+            "installments must sum to the invoice payable amount".into(),
+        ));
     }
     Ok(())
 }
 
 /// Validates business rules for a credit or debit note.
 pub fn validate_note(note: &Note) -> Result<()> {
-    validate_items(&note.items)?;
+    validate_items(&note.items, false)?;
     validate_ruc(&note.company.ruc)?;
     validate_client(&note.client.document_type, &note.client.document_number)?;
+    if !matches!(
+        (note.kind, note.reason_code),
+        (NoteKind::Credit, NoteReason::Credit(_)) | (NoteKind::Debit, NoteReason::Debit(_))
+    ) {
+        return Err(GreenterError::Validation(
+            "note reason does not match note kind".into(),
+        ));
+    }
+    if note.reason.trim().is_empty()
+        || note.reason.chars().count() > 500
+        || note
+            .reason
+            .chars()
+            .any(|ch| ch.is_whitespace() && ch != ' ')
+    {
+        return Err(GreenterError::Validation(
+            "note reason must contain 1 to 500 characters on one line".into(),
+        ));
+    }
+    if note.installments.len() > 999 {
+        return Err(GreenterError::Validation(
+            "installment IDs are limited to three digits".into(),
+        ));
+    }
 
     let expected_prefix = match note.reference_type.as_str() {
         "01" => b'F',
@@ -355,8 +521,11 @@ pub fn validate_xsd(xml: &str, schema: &str) -> Result<()> {
 mod tests {
     use super::{validate_document, validate_invoice, validate_note, validate_ruc};
     use crate::{
-        catalog::{Currency, DocumentIdType, TaxAffectation},
-        model::{Client, Company, Invoice, Item, Note, NoteKind},
+        catalog::{Currency, DebitNoteReason, DocumentIdType, TaxAffectation},
+        model::{
+            AllowanceCharge, Client, Company, Invoice, Item, Note, NoteKind, NoteReason,
+            PaymentInstallment,
+        },
         ubl::Document,
     };
     use rust_decimal_macros::dec;
@@ -534,11 +703,151 @@ mod tests {
         .build()
         .unwrap();
         assert!(note.xml().is_ok());
+        let reason_code = note.reason_code;
+        note.reason_code = NoteReason::Debit(DebitNoteReason::Penalty);
+        assert!(note.xml().is_err());
+        note.reason_code = reason_code;
+        note.reason = "Motivo\ninválido".into();
+        assert!(note.xml().is_err());
+        note.reason = "Corrección".into();
         note.reference_type = "03".into();
         assert!(note.xml().is_err());
         note.reference_type = "01".into();
         note.company.ruc = "10703410002".into();
         assert!(note.xml().is_err());
+    }
+
+    #[test]
+    fn validates_tax_id_and_correlative_formats() {
+        let date = jiff::civil::date(2026, 12, 11);
+        let build = |id, number: &str| {
+            let mut buyer = client(DocumentIdType::TaxId);
+            buyer.document_number = number.into();
+            Invoice::builder(id, date, company(), buyer)
+                .add_item(item(dec!(100)))
+                .build()
+        };
+        assert!(build("F001-12345678", "20000000001").is_ok());
+        assert!(build("F001-123456789", "20000000001").is_err());
+        assert!(build("F001-+1", "20000000001").is_err());
+        assert!(build("F001-1", "2000000000X").is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_item_fields_on_serialization() {
+        let mut invoice = Invoice::builder(
+            "F001-1",
+            jiff::civil::date(2026, 12, 11),
+            company(),
+            client(DocumentIdType::TaxId),
+        )
+        .add_item(item(dec!(100)))
+        .build()
+        .unwrap();
+        let valid = invoice.items[0].clone();
+        assert!(invoice.xml().is_ok());
+        invoice.items[0].description = "á".repeat(500);
+        assert!(invoice.xml().is_ok());
+        invoice.items[0].description.push('á');
+        assert!(invoice.xml().is_err());
+        invoice.items[0] = valid.clone();
+        invoice.items[0].quantity = dec!(1000000000000);
+        assert!(invoice.xml().is_err());
+        invoice.items[0] = valid.clone();
+        invoice.items[0].unit_code.clear();
+        assert!(invoice.xml().is_err());
+        invoice.items[0] = valid.clone();
+        invoice.items[0].tax_percent = dec!(0);
+        assert!(invoice.xml().is_err());
+        invoice.items[0].tax_affectation = TaxAffectation::Exonerated;
+        assert!(invoice.xml().is_ok());
+        invoice.items[0].isc_amount = Some(dec!(-1));
+        assert!(invoice.xml().is_err());
+        invoice.items = vec![valid; 1000];
+        assert!(invoice.xml().is_err());
+        invoice.items.clear();
+        assert!(invoice.xml().is_err());
+    }
+
+    #[test]
+    fn enforces_the_official_line_adjustment_tolerance() {
+        let build = |amount| {
+            let mut line = item(dec!(100));
+            line.discounts.push(AllowanceCharge {
+                reason_code: "00".into(),
+                amount,
+                base_amount: dec!(100),
+                factor: Some(dec!(0.10)),
+            });
+            Invoice::builder(
+                "F001-1",
+                jiff::civil::date(2026, 12, 11),
+                company(),
+                client(DocumentIdType::TaxId),
+            )
+            .add_item(line)
+            .build()
+        };
+        assert!(build(dec!(9)).is_ok());
+        assert!(build(dec!(11)).is_ok());
+        assert!(build(dec!(11.01)).is_err());
+    }
+
+    #[test]
+    fn checks_uniform_igv_rates_without_comparing_ivap_or_nrus() {
+        let standard = item(dec!(100));
+        let mut free = item(dec!(25));
+        free.tax_affectation = TaxAffectation::TaxedDonation;
+        let mut ivap = item(dec!(100));
+        ivap.tax_affectation = TaxAffectation::TaxedIvap;
+        ivap.tax_percent = dec!(4);
+        let build = |second: Item, nrus| {
+            let mut builder = Invoice::builder(
+                if nrus { "B001-1" } else { "F001-1" },
+                jiff::civil::date(2026, 12, 11),
+                company(),
+                client(DocumentIdType::TaxId),
+            )
+            .add_item(standard.clone())
+            .add_item(second);
+            if nrus {
+                builder = builder.boleta().operation_type("0113".to_owned().into());
+            }
+            builder.build()
+        };
+        assert!(build(ivap, false).is_ok());
+        assert!(build(free.clone(), false).is_ok());
+        free.tax_percent = dec!(10);
+        assert!(build(free.clone(), false).is_err());
+        assert!(build(free.clone(), true).is_ok());
+        free.tax_percent = dec!(0);
+        assert!(build(free, true).is_err());
+
+        let mut zero_base = item(dec!(0));
+        zero_base.tax_percent = dec!(10);
+        assert!(build(zero_base, false).is_ok());
+    }
+
+    #[test]
+    fn validates_credit_installment_amount_and_due_date() {
+        let date = jiff::civil::date(2026, 12, 11);
+        let tomorrow = date.tomorrow().unwrap();
+        let build = |amount, due_date| {
+            Invoice::builder("F001-1", date, company(), client(DocumentIdType::TaxId))
+                .add_item(item(dec!(100)))
+                .installment(PaymentInstallment {
+                    amount,
+                    due_date,
+                    currency: None,
+                })
+                .build()
+        };
+        assert!(build(dec!(118), Some(tomorrow)).is_ok());
+        assert!(build(dec!(117.99), Some(tomorrow)).is_err());
+        assert!(build(dec!(118.01), Some(tomorrow)).is_err());
+        assert!(build(dec!(0), Some(tomorrow)).is_err());
+        assert!(build(dec!(118), Some(date)).is_err());
+        assert!(build(dec!(118), None).is_err());
     }
 
     #[test]

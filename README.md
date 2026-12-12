@@ -413,6 +413,22 @@ Los catálogos tipados exportados por la crate incluyen `DocumentIdType`,
 `PaymentMethod`, `CreditNoteReason` y `DebitNoteReason`. Cada enum expone
 `code()` para obtener el código SUNAT correspondiente.
 
+## Validaciones y códigos SUNAT
+
+Los builders y la generación de XML de facturas, boletas y notas verifican
+reglas de negocio locales, como la numeración, la identificación, los ítems y
+las cuotas de factura. La aceptación definitiva depende de SUNAT y de las
+reglas aplicables al comprobante.
+
+`sunat_error_description` consulta los errores y las observaciones de la hoja
+`CódigosRetorno` de las reglas SUNAT del 25/11/2026. La tabla se genera sin
+dependencias de Python externas desde el
+[archivo oficial de SUNAT](https://cpe.sunat.gob.pe/sites/default/files/2026-11/AjustesValidacionesCPEv20261125.xlsx):
+
+```bash
+python3 scripts/import-sunat-codes.py AjustesValidacionesCPEv20261125.xlsx src/catalog/sunat_codes.rs
+```
+
 ## Validación XML opcional
 
 Para validar que el XML esté bien formado y tenga la estructura UBL mínima antes
