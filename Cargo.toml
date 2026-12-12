@@ -1,6 +1,6 @@
 [package]
 name = "greenter"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "Electronic invoicing for SUNAT Peru"
 license = "MIT"
@@ -17,14 +17,17 @@ async = []
 blocking = ["reqwest/blocking"]
 validate-xml = []
 xsd = ["dep:libxml"]
+report = ["dep:askama", "dep:qrcode"]
 
 [dependencies]
 base64 = "0.22"
+askama = { version = "0.16", default-features = false, features = ["std", "derive"], optional = true }
 jiff = { version = "1", default-features = false, features = ["std", "serde"] }
 cpeforge-xmldsig = "0.2.2"
 flate2 = "1"
 openssl = "0.10"
 quick-xml = "0.41"
+qrcode = { version = "0.15", default-features = false, features = ["std", "svg"], optional = true }
 roxmltree = "0.21"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
@@ -39,4 +42,4 @@ insta = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [package.metadata.docs.rs]
-features = ["blocking", "validate-xml"]
+features = ["blocking", "validate-xml", "report"]

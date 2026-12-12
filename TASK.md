@@ -395,10 +395,11 @@ y una prueba en BETA.
 
 ### Fase 4 — Representación impresa (feature opcional `report`)
 
-- [ ] Plantillas HTML (`askama` o `tera`) para factura, boleta, notas, guía,
-  retención y percepción, con el QR y el hash de la fase 1.
+- [x] Plantillas HTML (`askama`) para factura, boleta, notas, retención y
+  percepción, con QR SVG cuando se proporciona el hash firmado.
+- [ ] Plantilla HTML de guía de remisión (requiere el modelo de Fase 5).
 - [ ] Generación de PDF sin wkhtmltopdf (`typst` o `printpdf`).
-- [ ] Formatos A4 y ticket de 80 mm.
+- [ ] Formatos PDF A4 y ticket de 80 mm (el HTML ya soporta ambos).
 
 ### Transversal
 

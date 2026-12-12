@@ -1,0 +1,55 @@
+{% extends "report/base.html" %}
+{% block content %}
+<header class="doc-header">
+  <div>
+    <h1>{{ company_name }}</h1>
+    <p>RUC {{ company_ruc }}</p>
+    {% if has_company_address %}<p>{{ company_address }}</p>{% endif %}
+  </div>
+  <div class="doc-box">
+    <h2>COMPROBANTE DE RETENCIÓN</h2>
+    <p><strong>{{ document_id }}</strong></p>
+    <p>Fecha: {{ issue_date }}{% if has_issue_time %} {{ issue_time }}{% endif %}</p>
+    <p>Régimen {{ regime }} · Tasa {{ percent }}%</p>
+  </div>
+</header>
+
+<section class="client">
+  <h3>Proveedor</h3>
+  <p>{{ provider_name }}</p>
+  <p>{{ provider_document }}</p>
+  {% if has_provider_address %}<p>{{ provider_address }}</p>{% endif %}
+</section>
+
+<table>
+  <thead>
+    <tr>
+      <th>Documento</th>
+      <th>Emisión</th>
+      <th class="num">Total</th>
+      <th class="num">Retenido</th>
+      <th class="num">Neto pagado</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for detail in details %}
+    <tr>
+      <td>{{ detail.document_type }} {{ detail.document_id }}</td>
+      <td>{{ detail.issue_date }}</td>
+      <td class="num">{{ detail.total }}</td>
+      <td class="num">{{ detail.retained }}</td>
+      <td class="num">{{ detail.payable }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<section class="totals">
+  <p><span>Total retenido</span><span>{{ retained }}</span></p>
+  {% if has_rounding %}<p><span>Redondeo</span><span>{{ rounding }}</span></p>{% endif %}
+  <p class="grand-total"><span>Total pagado</span><span>{{ paid }}</span></p>
+</section>
+
+{% if has_observation %}<p class="observation">{{ observation }}</p>{% endif %}
+<footer>Representación impresa del comprobante de retención. Generado por greenter.</footer>
+{% endblock %}

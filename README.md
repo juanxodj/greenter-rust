@@ -376,6 +376,30 @@ También existen funciones específicas: `parse::invoice`, `parse::receipt`,
 `parse::note`, `parse::summary`, `parse::voided`, `parse::retention`,
 `parse::perception` y `parse::reversion`.
 
+## Representación impresa (feature `report`)
+
+Activa la feature opcional:
+
+```toml
+greenter = { version = "0.7", features = ["report"] }
+```
+
+Genera HTML para factura, boleta, notas, retención y percepción:
+
+```rust
+use greenter::report::{self, PageFormat, ReportOptions};
+
+let options = ReportOptions::new()
+    .format(PageFormat::A4)
+    .digest_value(firmado.digest_value);
+let html = report::render_invoice(&documento, &options)?;
+```
+
+- `render_note()`, `render_retention()` y `render_perception()` cubren el resto.
+- `render_document()` acepta un `ParsedDocument`.
+- `PageFormat::Ticket80` genera el formato de 80 mm.
+- El QR SVG se incluye solo cuando se proporciona el `digest_value`.
+
 ## Certificados
 
 Se admiten certificados PEM y PFX/PKCS#12:
@@ -482,7 +506,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.6.0", features = ["xsd"] }
+greenter = { version = "0.7.0", features = ["xsd"] }
 ```
 
 ```rust
@@ -553,8 +577,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.6.0
-git push origin v0.6.0
+git tag v0.7.0
+git push origin v0.7.0
 ```
 
 El repositorio debe tener configurado el secreto

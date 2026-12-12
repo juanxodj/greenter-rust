@@ -1,0 +1,77 @@
+{% extends "report/base.html" %}
+{% block content %}
+<header class="doc-header">
+  <div>
+    <h1>{{ company_name }}</h1>
+    <p>RUC {{ company_ruc }}</p>
+    {% if has_company_address %}<p>{{ company_address }}</p>{% endif %}
+  </div>
+  <div class="doc-box">
+    <h2>{{ title }}</h2>
+    <p><strong>{{ document_id }}</strong></p>
+    <p>Fecha: {{ issue_date }}{% if has_issue_time %} {{ issue_time }}{% endif %}</p>
+    {% if has_due_date %}<p>Vencimiento: {{ due_date }}</p>{% endif %}
+    <p>Moneda: {{ currency }}</p>
+  </div>
+</header>
+
+<section class="client">
+  <h3>Cliente</h3>
+  <p>{{ client_name }}</p>
+  <p>{{ client_document }}</p>
+  {% if has_client_address %}<p>{{ client_address }}</p>{% endif %}
+</section>
+
+{% if is_note %}
+<section class="note-info">
+  <p><strong>Documento que modifica:</strong> {{ reference }}</p>
+  <p><strong>Motivo:</strong> {{ reason }}</p>
+</section>
+{% endif %}
+
+<table>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>Descripción</th>
+      <th class="num">Cantidad</th>
+      <th class="num">V. Unit.</th>
+      <th class="num">Valor venta</th>
+      <th class="num">IGV</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for line in lines %}
+    <tr>
+      <td>{{ line.index }}</td>
+      <td>{{ line.description }}</td>
+      <td class="num">{{ line.quantity }} {{ line.unit_code }}</td>
+      <td class="num">{{ line.unit_price }}</td>
+      <td class="num">{{ line.line_total }}</td>
+      <td class="num">{{ line.igv }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<section class="totals">
+  <p><span>Subtotal</span><span>{{ subtotal }}</span></p>
+  {% if has_discount %}<p><span>Descuentos</span><span>-{{ discount }}</span></p>{% endif %}
+  {% if has_charge %}<p><span>Cargos</span><span>{{ charge }}</span></p>{% endif %}
+  <p><span>IGV</span><span>{{ igv }}</span></p>
+  {% if has_prepaid %}<p><span>Anticipos</span><span>-{{ prepaid }}</span></p>{% endif %}
+  <p class="grand-total"><span>Total a pagar</span><span>{{ total }}</span></p>
+</section>
+
+{% if has_legend %}<p class="legend">{{ legend }}</p>{% endif %}
+{% if has_observation %}<p class="observation">{{ observation }}</p>{% endif %}
+
+{% if has_qr %}
+<div class="qr">
+  {{ qr_svg|safe }}
+  <p>Escanee el código para verificar el valor resumen del comprobante.</p>
+</div>
+{% endif %}
+
+<footer>Representación impresa de {{ title }}. Generado por greenter.</footer>
+{% endblock %}

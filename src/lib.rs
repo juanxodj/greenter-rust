@@ -76,6 +76,8 @@ pub mod letters;
 pub mod model;
 pub mod parse;
 pub mod qr;
+#[cfg(feature = "report")]
+pub mod report;
 pub mod sign;
 pub mod ubl;
 pub mod validation;
@@ -92,6 +94,8 @@ pub use error::{GreenterError, Result};
 pub use jiff::civil::Date;
 pub use model::*;
 pub use parse::ParsedDocument;
+#[cfg(feature = "report")]
+pub use report::{PageFormat, ReportOptions};
 pub use rust_decimal::Decimal;
 pub use rust_decimal_macros::dec;
 pub use sign::{Certificate, SignedDocument};

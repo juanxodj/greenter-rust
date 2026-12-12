@@ -2,6 +2,17 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.7.0] - 2026-12-11
+
+- Nueva feature opcional `report` con plantillas HTML para factura, boleta,
+  notas, retención y percepción.
+- `ReportOptions` permite A4 o ticket de 80 mm e incluye el QR SVG cuando se
+  proporciona el `DigestValue` firmado.
+- `render_document()` renderiza un `ParsedDocument`; los resúmenes y bajas
+  devuelven un error explícito por ahora.
+- Dependencias opcionales `askama` y `qrcode`.
+- Tests de renderizado, QR, escape HTML y formatos.
+
 ## [0.6.0] - 2026-12-11
 
 - El parser añade `retention()`, `perception()` y `reversion()`.
