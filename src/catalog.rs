@@ -228,6 +228,32 @@ pub enum TaxAffectation {
 }
 
 impl TaxAffectation {
+    /// Maps a SUNAT catalog 07 code to its typed affectation.
+    pub fn from_code(code: &str) -> Option<Self> {
+        Some(match code {
+            "10" => Self::Taxed,
+            "11" => Self::TaxedPrize,
+            "12" => Self::TaxedDonation,
+            "13" => Self::TaxedWithdrawal,
+            "14" => Self::TaxedAdvertising,
+            "15" => Self::TaxedBonus,
+            "16" => Self::TaxedEmployeeDelivery,
+            "17" => Self::TaxedIvap,
+            "20" => Self::Exonerated,
+            "21" => Self::ExoneratedFree,
+            "30" => Self::Unaffected,
+            "31" => Self::UnaffectedBonus,
+            "32" => Self::UnaffectedWithdrawal,
+            "33" => Self::UnaffectedMedicalSamples,
+            "34" => Self::UnaffectedCollectiveAgreement,
+            "35" => Self::UnaffectedPrize,
+            "36" => Self::UnaffectedAdvertising,
+            "37" => Self::UnaffectedFree,
+            "40" => Self::Export,
+            _ => return None,
+        })
+    }
+
     #[allow(deprecated)]
     pub const fn code(self) -> &'static str {
         match self {
@@ -399,6 +425,26 @@ pub enum CreditNoteReason {
 }
 
 impl CreditNoteReason {
+    /// Maps a SUNAT catalog 09 code to its typed reason.
+    pub fn from_code(code: &str) -> Option<Self> {
+        Some(match code {
+            "01" => Self::Annulling,
+            "02" => Self::AnnullingForTaxIdError,
+            "03" => Self::DescriptionCorrection,
+            "04" => Self::PriceAdjustment,
+            "05" => Self::Discount,
+            "06" => Self::TotalReturn,
+            "07" => Self::ReturnOfGoods,
+            "08" => Self::Bonus,
+            "09" => Self::ValueReduction,
+            "10" => Self::Other,
+            "11" => Self::ExportAdjustment,
+            "12" => Self::ExoneratedAmountAdjustment,
+            "13" => Self::UnaffectedAmountAdjustment,
+            _ => return None,
+        })
+    }
+
     pub const fn code(self) -> &'static str {
         match self {
             Self::Annulling => "01",
@@ -493,6 +539,17 @@ pub enum DebitNoteReason {
 }
 
 impl DebitNoteReason {
+    /// Maps a SUNAT catalog 10 code to its typed reason.
+    pub fn from_code(code: &str) -> Option<Self> {
+        Some(match code {
+            "01" => Self::Interest,
+            "02" => Self::ValueIncrease,
+            "03" => Self::Penalty,
+            "10" => Self::Other,
+            _ => return None,
+        })
+    }
+
     pub const fn code(self) -> &'static str {
         match self {
             Self::Interest => "01",

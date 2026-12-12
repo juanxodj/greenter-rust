@@ -66,7 +66,7 @@ pub(crate) struct LineAmounts {
 }
 
 #[allow(deprecated)]
-fn is_free(affectation: TaxAffectation) -> bool {
+pub(crate) fn is_free(affectation: TaxAffectation) -> bool {
     matches!(
         affectation,
         TaxAffectation::TaxedPrize

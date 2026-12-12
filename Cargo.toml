@@ -1,6 +1,6 @@
 [package]
 name = "greenter"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Electronic invoicing for SUNAT Peru"
 license = "MIT"
@@ -25,6 +25,7 @@ cpeforge-xmldsig = "0.2.2"
 flate2 = "1"
 openssl = "0.10"
 quick-xml = "0.41"
+roxmltree = "0.21"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 rust_decimal = { version = "1", features = ["serde", "macros"] }

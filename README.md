@@ -353,6 +353,25 @@ Con la feature `blocking` existen `send_retention_blocking()`,
 `send_perception_blocking()`, `send_reversion_blocking()` y
 `get_status_reversion_blocking()`.
 
+## Leer XML
+
+El módulo `parse` reconstruye los modelos desde XML SUNAT, incluido XML firmado:
+
+```rust
+use greenter::{parse, ParsedDocument};
+
+match parse::document(&xml)? {
+    ParsedDocument::Invoice(factura) => println!("Factura {}", factura.id),
+    ParsedDocument::Receipt(boleta) => println!("Boleta {}", boleta.id),
+    ParsedDocument::Note(nota) => println!("Nota {}", nota.id),
+    ParsedDocument::Summary(rc) => println!("Resumen {}", rc.xml_id),
+    ParsedDocument::Voided(ra) => println!("Baja {}", ra.xml_id),
+}
+```
+
+También existen funciones específicas: `parse::invoice`, `parse::receipt`,
+`parse::note`, `parse::summary` y `parse::voided`.
+
 ## Certificados
 
 Se admiten certificados PEM y PFX/PKCS#12:
@@ -459,7 +478,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.4.0", features = ["xsd"] }
+greenter = { version = "0.5.0", features = ["xsd"] }
 ```
 
 ```rust
@@ -530,8 +549,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.5.0
+git push origin v0.5.0
 ```
 
 El repositorio debe tener configurado el secreto

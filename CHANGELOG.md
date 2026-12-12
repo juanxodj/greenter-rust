@@ -2,6 +2,18 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.5.0] - 2026-12-11
+
+- Nuevo módulo `parse` para leer XML SUNAT: `invoice`, `receipt`, `note`,
+  `summary`, `voided` y `document`, que devuelve `ParsedDocument`.
+- El parser tolera XML firmado (ignora `ext:UBLExtensions`/`ds:Signature`) y
+  reconstruye cabecera, líneas, notas, RC y RA.
+- Añadidos mapeos inversos `TaxAffectation::from_code`,
+  `CreditNoteReason::from_code` y `DebitNoteReason::from_code`.
+- Tests de ida y vuelta para factura, boleta, notas, RC, RA, detracción y
+  percepción/retención a nivel de factura.
+- Nueva dependencia `roxmltree` para el parseo.
+
 ## [0.4.0] - 2026-12-11
 
 - **Cambio incompatible**: los tipos de retención/percepción a nivel de factura

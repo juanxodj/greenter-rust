@@ -385,11 +385,15 @@ y una prueba en BETA.
 
 ### Fase 3 — Parser de XML
 
-- [ ] Parsear XML UBL 2.1 a los modelos de Rust: factura, boleta, notas, RC, RA
-  y, después, retención, percepción y guía.
-- [ ] Test de ida y vuelta: generar → parsear → regenerar, y comparar.
-- [ ] Caso de uso: leer comprobantes recibidos de proveedores y reprocesar
-  documentos guardados.
+- [x] Parsear XML UBL 2.1 a los modelos de Rust: factura, boleta, notas, RC y
+  RA mediante `greenter::parse` (`invoice`, `receipt`, `note`, `summary`,
+  `voided` y `document`).
+- [ ] Parsear retención, percepción y guía (siguiente subfase).
+- [x] Test de ida y vuelta: generar → parsear → regenerar, y comparar. Incluye
+  factura con extras, boleta, notas, RC, RA, detracción y percepción/retención
+  a nivel de factura.
+- [x] Caso de uso: leer comprobantes recibidos y reprocesar documentos guardados
+  con `parse::document()`.
 
 ### Fase 4 — Representación impresa (feature opcional `report`)
 
