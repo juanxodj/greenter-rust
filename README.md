@@ -15,6 +15,7 @@ Soporta:
 - Notas de débito (`08`).
 - Bajas (`RA`).
 - Resúmenes diarios (`RC`).
+- Retenciones (`20`), percepciones (`40`) y reversiones.
 - Firma XMLDSig SUNAT.
 - Certificados PEM y PFX/PKCS#12.
 - Envío SOAP async y API blocking.
@@ -23,106 +24,24 @@ Soporta:
 > El endpoint predeterminado es homologación. Nunca incluyas credenciales SOL,
 > certificados ni contraseñas en el código fuente.
 
-Para ejecutar las pruebas opcionales de estructura UBL con esquemas externos
-(sin incluirlos en el repositorio), descarga el paquete UBL 2.1 y configura
-`GREENTER_UBL_XSD_DIR` al directorio `xsd` que contiene `maindoc/` y `common/`.
-Ejecuta `cargo test --all-features`; sin esa variable, el test externo se omite.
-CI descarga y verifica el SHA-256 del paquete normativo OASIS para ejecutar
-este test. Para repetirlo con el paquete XSD 2.1 publicado por SUNAT, extrae
-`Archivos XSD (1).zip` fuera del repositorio y apunta
-`GREENTER_UBL_XSD_DIR` a `Archivos XSD/2.1`, que contiene `maindoc/` y
-`common/`. El ZIP XSL de SUNAT es distinto del ZIP XSD y sus hojas de
-validación necesitan recursos `local:///` que no vienen en ese ZIP.
-Las cinco guías de factura, boleta, notas y resumen diario están en
-[`docs/sunat/`](docs/sunat/). El resumen RC usa UBL 2.0: configura
-`GREENTER_SUNAT_20_XSD_DIR` con la ruta externa `Archivos XSD/2.0`
-para validar su test contra `UBLPE-SummaryDocuments-1.0.xsd`.
-`SummaryDetail` permite pagos `01`–`05`, la desagregación `06`–`09`
-(gravadas, exoneradas, inafectas y exportación) y el IGV referencial
-gratuito (tax scheme `9996`), además de referencias a boletas/tickets en
-notas, ISC, ICBPER y otros tributos. `free` es un `SummaryFree` con
-`combined` (código `05` de la guía 2018), las categorías `taxed`,
-`exonerated`, `unaffected` y `exported`, y `igv`; `combined` no debe
-combinarse con la desagregación.
-La actualización de reglas de julio de 2026 programa la desactivación de
-`05` y el uso de `06`–`09` para el 01/01/2027. En BETA (11/12/2026) el
-servicio ya rechaza `05` por la regla XSL y aún no reconoce `06` en el
-catálogo 11, por lo que la
-aceptación de gratuitas en RC no está confirmada. Un resumen mixto sin
-importe gratuito obtuvo CDR `0`. El ejemplo `summary` permite repetirlo
-con `GREENTER_SUMMARY_R2=1` y un `GREENTER_SUMMARY_ID` nuevo;
-`GREENTER_SUMMARY_FREE=1` añade el caso gratuito.
-Los casos de exonerados, gratuitos y notas sobre boletas se contrastan con
-los [ejemplos de Greenter PHP](https://github.com/thegreenter/demo/tree/master/examples).
-Para probarlos manualmente contra SUNAT BETA se incluye
-`cargo run --example beta_r1`. Requiere `GREENTER_PFX`,
-`GREENTER_PFX_PASSWORD`, `GREENTER_SOL_RUC`, `GREENTER_SOL_USER`,
-`GREENTER_SOL_PASSWORD` y `GREENTER_BETA_RECEIPT` (una boleta ya aceptada
-del mismo emisor). Con `GREENTER_BETA_CASE` se puede elegir `exonerada`,
-`inafecta`, `gratuita` o `nota`; sin ella se envían los cuatro casos.
-Para las validaciones R2 se incluye `cargo run --example beta_r2`, que
-prueba facturas con descuento `02`/cargo `49` y las variantes de RC
-`free06`/`free05`; usa el mismo entorno que `beta_r1` salvo
-`GREENTER_BETA_RECEIPT`. Con `GREENTER_BETA_CASE` se elige `descuento`,
-`cargo`, `free06` o `free05`.
-No utilices credenciales de producción para este ejemplo.
+## Instalación
 
-## Reutilizarla en otro proyecto Rust
+Agrega la crate a las dependencias de tu proyecto en `Cargo.toml`:
 
-Rust utiliza **Cargo** para gestionar dependencias. Cargo cumple una función
-similar a Composer en PHP:
+```toml
+[dependencies]
+greenter = "0.8.1"
+```
 
-| PHP / Composer | Rust / Cargo |
-|---|---|
-| `composer.json` | `Cargo.toml` |
-| `composer install` | `cargo build` |
-| `composer update` | `cargo update` |
-| `vendor/` | `target/` y el registro de Cargo |
-| Packagist | crates.io o un repositorio Git |
-
-### Dependencia desde GitHub
-
-En el `Cargo.toml` de tu aplicación agrega:
+Para usar directamente la rama `master` de GitHub:
 
 ```toml
 [dependencies]
 greenter = { git = "https://github.com/juanxodj/greenter-rust.git", branch = "master" }
 ```
 
-También puedes usar SSH:
-
-```toml
-[dependencies]
-greenter = { git = "ssh://git@github.com/juanxodj/greenter-rust.git", branch = "master" }
-```
-
-Después ejecuta:
-
-```bash
-cargo build
-```
-
-Cargo descargará la crate, resolverá sus dependencias y generará `Cargo.lock`.
-Para actualizar una dependencia Git:
-
-```bash
-cargo update -p greenter
-```
-
-La crate está publicada en crates.io:
-
-```toml
-[dependencies]
-greenter = "0.2"
-```
-
-Para publicar una nueva versión en crates.io, actualiza `version` en
-`Cargo.toml`, verifica el paquete y ejecuta:
-
-```bash
-cargo package
-cargo publish
-```
+Ejecuta `cargo build` para descargar y compilar las dependencias. Consulta
+[`examples/`](examples/) para ver más casos de uso.
 
 ## Ejemplo async
 
@@ -381,7 +300,7 @@ También existen funciones específicas: `parse::invoice`, `parse::receipt`,
 Activa la feature opcional:
 
 ```toml
-greenter = { version = "0.7", features = ["report"] }
+greenter = { version = "0.8.1", features = ["report"] }
 ```
 
 Genera HTML para factura, boleta, notas, retención y percepción:
@@ -403,7 +322,7 @@ let html = report::render_invoice(&documento, &options)?;
 Para PDF, activa también la feature `pdf`:
 
 ```toml
-greenter = { version = "0.8", features = ["pdf"] }
+greenter = { version = "0.8.1", features = ["pdf"] }
 ```
 
 ```rust
@@ -472,22 +391,6 @@ cargo run --example voided
 Los ejemplos usan el certificado configurado mediante `GREENTER_PFX` y la
 contraseña SOL mediante `GREENTER_SOL_PASSWORD`. El resumen y la baja devuelven
 un ticket; `get_status()` consulta el resultado de SUNAT.
-
-### Gratuitas del resumen diario
-
-La instrucción `05` (gratuitas combinadas) es válida hasta el 31/12/2026.
-Desde el 01/01/2027 deben usarse `06`–`09`, cuando el catálogo 11 de SUNAT las
-habilite. Con las credenciales BETA en el entorno:
-
-```bash
-scripts/beta-r2.sh
-```
-
-El script recorre `free05`–`free09` y muestra el ticket y su estado final.
-
-CI valida los comprobantes contra el esquema UBL 2.1 de OASIS y el resumen
-diario contra el XSD SUNAT 2.0. Los esquemas SUNAT se descargan con checksum
-fijo desde el release interno `schemas-2022` y no forman parte del paquete.
 
 ## API blocking
 
@@ -593,6 +496,9 @@ cargo deny check
 Los ejemplos BETA requieren certificado y credenciales configurados en tiempo
 de ejecución. No se deben usar credenciales reales en tests ni subir
 certificados al repositorio.
+
+Las pruebas XSD externas usan los esquemas UBL 2.1 y SUNAT 2.0, que no se
+incluyen en la crate. CI los descarga y verifica antes de ejecutar las pruebas.
 
 ## Publicación y CI
 
