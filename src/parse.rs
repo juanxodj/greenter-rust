@@ -6,8 +6,9 @@ use crate::{
     error::{GreenterError, Result},
     model::{
         Address, Agent, AllowanceCharge, Client, Company, DespatchReference, Detraccion,
-        DocumentReference, Invoice, InvoicePerception, InvoiceRetention, Item, Legend, Note,
-        NoteKind, NoteReason, PaymentInstallment, PaymentMeans, PrepaidPayment, ProductAttribute,
+        DocumentReference, ExchangeRate, Invoice, InvoicePerception, InvoiceRetention, Item,
+        Legend, Note, NoteKind, NoteReason, Payment, PaymentInstallment, PaymentMeans, Perception,
+        PerceptionDetail, PrepaidPayment, ProductAttribute, Retention, RetentionDetail, Reversion,
         Summary, SummaryDetail, SummaryFree, Voided, VoidedDetail,
     },
 };
@@ -23,6 +24,9 @@ pub enum ParsedDocument {
     Note(Note),
     Summary(Summary),
     Voided(Voided),
+    Retention(Retention),
+    Perception(Perception),
+    Reversion(Reversion),
 }
 
 /// Parses a SUNAT invoice (`01`).
@@ -223,7 +227,113 @@ pub fn voided(xml: &str) -> Result<Voided> {
         child(root, "AccountingSupplierParty")
             .ok_or_else(|| fail("voided document is missing AccountingSupplierParty"))?,
     )?;
-    let details = children(root, "VoidedDocumentsLine")
+    Ok(Voided {
+        xml_id,
+        generation_date,
+        communication_date,
+        company,
+        details: parse_voided_details(root)?,
+    })
+}
+
+/// Parses a withholding receipt (`20`).
+pub fn retention(xml: &str) -> Result<Retention> {
+    let document = Document::parse(xml).map_err(|error| GreenterError::Xml(error.to_string()))?;
+    let root = document.root_element();
+    if root.tag_name().name() != "Retention" {
+        return Err(fail("XML root is not Retention"));
+    }
+    Ok(Retention {
+        id: required_text(root, "ID", "retention ID")?.to_owned(),
+        issue_date: parse_date(required_text(root, "IssueDate", "retention issue date")?)?,
+        issue_time: child_text(root, "IssueTime").map(str::to_owned),
+        company: parse_agent_party(
+            child(root, "AgentParty").ok_or_else(|| fail("retention is missing AgentParty"))?,
+        )?,
+        provider: parse_receiver_party(
+            child(root, "ReceiverParty")
+                .ok_or_else(|| fail("retention is missing ReceiverParty"))?,
+        )?,
+        regime: required_text(root, "SUNATRetentionSystemCode", "retention system code")?
+            .to_owned(),
+        percent: amount_child(root, "SUNATRetentionPercent", "retention percent")?,
+        retained_amount: amount_child(root, "TotalInvoiceAmount", "retained amount")?,
+        paid_amount: amount_child(root, "SUNATTotalPaid", "paid amount")?,
+        observation: child_text(root, "Note").map(str::to_owned),
+        rounding: child(root, "PayableRoundingAmount")
+            .map(|node| amount(node, "rounding amount"))
+            .transpose()?,
+        details: children(root, "SUNATRetentionDocumentReference")
+            .into_iter()
+            .map(parse_retention_detail)
+            .collect::<Result<Vec<_>>>()?,
+    })
+}
+
+/// Parses a perception receipt (`40`).
+pub fn perception(xml: &str) -> Result<Perception> {
+    let document = Document::parse(xml).map_err(|error| GreenterError::Xml(error.to_string()))?;
+    let root = document.root_element();
+    if root.tag_name().name() != "Perception" {
+        return Err(fail("XML root is not Perception"));
+    }
+    Ok(Perception {
+        id: required_text(root, "ID", "perception ID")?.to_owned(),
+        issue_date: parse_date(required_text(root, "IssueDate", "perception issue date")?)?,
+        issue_time: child_text(root, "IssueTime").map(str::to_owned),
+        company: parse_agent_party(
+            child(root, "AgentParty").ok_or_else(|| fail("perception is missing AgentParty"))?,
+        )?,
+        provider: parse_receiver_party(
+            child(root, "ReceiverParty")
+                .ok_or_else(|| fail("perception is missing ReceiverParty"))?,
+        )?,
+        regime: required_text(root, "SUNATPerceptionSystemCode", "perception system code")?
+            .to_owned(),
+        percent: amount_child(root, "SUNATPerceptionPercent", "perception percent")?,
+        perceived_amount: amount_child(root, "TotalInvoiceAmount", "perceived amount")?,
+        collected_amount: amount_child(root, "SUNATTotalCashed", "collected amount")?,
+        observation: child_text(root, "Note").map(str::to_owned),
+        rounding: child(root, "PayableRoundingAmount")
+            .map(|node| amount(node, "rounding amount"))
+            .transpose()?,
+        exceptional_indicator: child_text(root, "ExceptionalIndicator").map(str::to_owned),
+        details: children(root, "SUNATPerceptionDocumentReference")
+            .into_iter()
+            .map(parse_perception_detail)
+            .collect::<Result<Vec<_>>>()?,
+    })
+}
+
+/// Parses a reversion summary (`RR`).
+pub fn reversion(xml: &str) -> Result<Reversion> {
+    let document = Document::parse(xml).map_err(|error| GreenterError::Xml(error.to_string()))?;
+    let root = document.root_element();
+    if root.tag_name().name() != "VoidedDocuments" {
+        return Err(fail("XML root is not VoidedDocuments"));
+    }
+    let raw_id = required_text(root, "ID", "reversion ID")?;
+    let xml_id = raw_id
+        .strip_prefix("RR-")
+        .ok_or_else(|| fail("reversion ID must start with RR-"))?
+        .to_owned();
+    let generation_date = parse_date(required_text(root, "ReferenceDate", "generation date")?)?;
+    let communication_date = parse_date(required_text(root, "IssueDate", "communication date")?)?;
+    let company = parse_summary_company(
+        child(root, "AccountingSupplierParty")
+            .ok_or_else(|| fail("reversion is missing AccountingSupplierParty"))?,
+    )?;
+    Ok(Reversion {
+        xml_id,
+        generation_date,
+        communication_date,
+        company,
+        details: parse_voided_details(root)?,
+    })
+}
+
+fn parse_voided_details(root: Node) -> Result<Vec<VoidedDetail>> {
+    children(root, "VoidedDocumentsLine")
         .into_iter()
         .map(|line| {
             Ok(VoidedDetail {
@@ -237,13 +347,134 @@ pub fn voided(xml: &str) -> Result<Voided> {
                 reason: required_text(line, "VoidReasonDescription", "voided reason")?.to_owned(),
             })
         })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(Voided {
-        xml_id,
-        generation_date,
-        communication_date,
-        company,
-        details,
+        .collect()
+}
+
+fn parse_retention_detail(node: Node) -> Result<RetentionDetail> {
+    let id = child(node, "ID").ok_or_else(|| fail("retention detail is missing ID"))?;
+    let total = child(node, "TotalInvoiceAmount")
+        .ok_or_else(|| fail("retention detail is missing TotalInvoiceAmount"))?;
+    let information = child(node, "SUNATRetentionInformation");
+    Ok(RetentionDetail {
+        document_type: id.attribute("schemeID").unwrap_or("01").to_owned(),
+        document_id: text(id).unwrap_or_default().to_owned(),
+        issue_date: parse_date(required_text(node, "IssueDate", "retained document date")?)?,
+        total_amount: amount(total, "retained document total")?,
+        currency: total.attribute("currencyID").unwrap_or("PEN").to_owned(),
+        payments: children(node, "Payment")
+            .into_iter()
+            .map(parse_payment)
+            .collect::<Result<Vec<_>>>()?,
+        retention_date: information
+            .and_then(|value| child_text(value, "SUNATRetentionDate"))
+            .map(parse_date)
+            .transpose()?,
+        retained_amount: information
+            .and_then(|value| child(value, "SUNATRetentionAmount"))
+            .map(|value| amount(value, "detail retained amount"))
+            .transpose()?,
+        payable_amount: information
+            .and_then(|value| child(value, "SUNATNetTotalPaid"))
+            .map(|value| amount(value, "detail net paid"))
+            .transpose()?,
+        exchange_rate: information
+            .and_then(|value| child(value, "ExchangeRate"))
+            .map(parse_exchange_rate)
+            .transpose()?,
+    })
+}
+
+fn parse_perception_detail(node: Node) -> Result<PerceptionDetail> {
+    let id = child(node, "ID").ok_or_else(|| fail("perception detail is missing ID"))?;
+    let total = child(node, "TotalInvoiceAmount")
+        .ok_or_else(|| fail("perception detail is missing TotalInvoiceAmount"))?;
+    let information = child(node, "SUNATPerceptionInformation");
+    Ok(PerceptionDetail {
+        document_type: id.attribute("schemeID").unwrap_or("01").to_owned(),
+        document_id: text(id).unwrap_or_default().to_owned(),
+        issue_date: parse_date(required_text(node, "IssueDate", "perceived document date")?)?,
+        total_amount: amount(total, "perceived document total")?,
+        currency: total.attribute("currencyID").unwrap_or("PEN").to_owned(),
+        collections: children(node, "Payment")
+            .into_iter()
+            .map(parse_payment)
+            .collect::<Result<Vec<_>>>()?,
+        perception_date: information
+            .and_then(|value| child_text(value, "SUNATPerceptionDate"))
+            .map(parse_date)
+            .transpose()?,
+        perceived_amount: information
+            .and_then(|value| child(value, "SUNATPerceptionAmount"))
+            .map(|value| amount(value, "detail perceived amount"))
+            .transpose()?,
+        collectible_amount: information
+            .and_then(|value| child(value, "SUNATNetTotalCashed"))
+            .map(|value| amount(value, "detail net cashed"))
+            .transpose()?,
+        exchange_rate: information
+            .and_then(|value| child(value, "ExchangeRate"))
+            .map(parse_exchange_rate)
+            .transpose()?,
+    })
+}
+
+fn parse_payment(node: Node) -> Result<Payment> {
+    let paid = child(node, "PaidAmount").ok_or_else(|| fail("payment is missing PaidAmount"))?;
+    Ok(Payment {
+        number: child_text(node, "ID").and_then(|value| value.parse().ok()),
+        currency: paid.attribute("currencyID").unwrap_or("PEN").to_owned(),
+        amount: amount(paid, "payment amount")?,
+        date: parse_date(required_text(node, "PaidDate", "payment date")?)?,
+    })
+}
+
+fn parse_exchange_rate(node: Node) -> Result<ExchangeRate> {
+    Ok(ExchangeRate {
+        source_currency: required_text(node, "SourceCurrencyCode", "source currency")?.to_owned(),
+        target_currency: required_text(node, "TargetCurrencyCode", "target currency")?.to_owned(),
+        factor: amount_child(node, "CalculationRate", "exchange rate")?,
+        date: parse_date(required_text(node, "Date", "exchange rate date")?)?,
+    })
+}
+
+fn parse_agent_party(node: Node) -> Result<Company> {
+    let ruc = child(node, "PartyIdentification")
+        .and_then(|value| child_text(value, "ID"))
+        .ok_or_else(|| fail("agent party is missing RUC"))?
+        .to_owned();
+    let legal = child(node, "PartyLegalEntity")
+        .ok_or_else(|| fail("agent party is missing PartyLegalEntity"))?;
+    Ok(Company {
+        ruc,
+        name: required_text(legal, "RegistrationName", "agent name")?.to_owned(),
+        commercial_name: child(node, "PartyName")
+            .and_then(|value| child_text(value, "Name"))
+            .map(str::to_owned),
+        telephone: None,
+        email: None,
+        address: child(node, "PostalAddress").map(parse_address),
+    })
+}
+
+fn parse_receiver_party(node: Node) -> Result<Client> {
+    let identification = child(node, "PartyIdentification")
+        .and_then(|value| child(value, "ID"))
+        .ok_or_else(|| fail("receiver party is missing identification"))?;
+    let legal = child(node, "PartyLegalEntity");
+    Ok(Client {
+        document_type: DocumentIdType::from(
+            identification
+                .attribute("schemeID")
+                .unwrap_or("0")
+                .to_owned(),
+        ),
+        document_number: text(identification).unwrap_or_default().to_owned(),
+        name: legal
+            .and_then(|value| child_text(value, "RegistrationName"))
+            .or_else(|| child(node, "PartyName").and_then(|value| child_text(value, "Name")))
+            .unwrap_or_default()
+            .to_owned(),
+        address: child(node, "PostalAddress").map(parse_address),
     })
 }
 
@@ -261,7 +492,18 @@ pub fn document(xml: &str) -> Result<ParsedDocument> {
         }
         "CreditNote" | "DebitNote" => note(xml).map(ParsedDocument::Note),
         "SummaryDocuments" => summary(xml).map(ParsedDocument::Summary),
-        "VoidedDocuments" => voided(xml).map(ParsedDocument::Voided),
+        "Retention" => retention(xml).map(ParsedDocument::Retention),
+        "Perception" => perception(xml).map(ParsedDocument::Perception),
+        "VoidedDocuments" => {
+            if required_text(root, "ID", "document ID")?.starts_with("RR-") {
+                reversion(xml).map(ParsedDocument::Reversion)
+            } else {
+                voided(xml).map(ParsedDocument::Voided)
+            }
+        }
+        "DespatchAdvice" => Err(fail(
+            "despatch advice parsing requires the GRE model (phase 5)",
+        )),
         other => Err(fail(format!("unsupported document root {other}"))),
     }
 }

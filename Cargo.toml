@@ -1,6 +1,6 @@
 [package]
 name = "greenter"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Electronic invoicing for SUNAT Peru"
 license = "MIT"

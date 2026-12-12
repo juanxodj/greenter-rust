@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.6.0] - 2026-12-11
+
+- El parser añade `retention()`, `perception()` y `reversion()`.
+- `ParsedDocument` incluye las variantes `Retention`, `Perception` y
+  `Reversion`; `document()` detecta RA o RR por el prefijo del ID.
+- Tests de ida y vuelta para retención, percepción y reversión.
+- La guía de remisión queda pendiente del modelo de Fase 5.
+
 ## [0.5.0] - 2026-12-11
 
 - Nuevo módulo `parse` para leer XML SUNAT: `invoice`, `receipt`, `note`,

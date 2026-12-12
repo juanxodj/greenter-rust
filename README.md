@@ -366,11 +366,15 @@ match parse::document(&xml)? {
     ParsedDocument::Note(nota) => println!("Nota {}", nota.id),
     ParsedDocument::Summary(rc) => println!("Resumen {}", rc.xml_id),
     ParsedDocument::Voided(ra) => println!("Baja {}", ra.xml_id),
+    ParsedDocument::Retention(retencion) => println!("Retención {}", retencion.id),
+    ParsedDocument::Perception(percepcion) => println!("Percepción {}", percepcion.id),
+    ParsedDocument::Reversion(rr) => println!("Reversión {}", rr.xml_id),
 }
 ```
 
 También existen funciones específicas: `parse::invoice`, `parse::receipt`,
-`parse::note`, `parse::summary` y `parse::voided`.
+`parse::note`, `parse::summary`, `parse::voided`, `parse::retention`,
+`parse::perception` y `parse::reversion`.
 
 ## Certificados
 
@@ -478,7 +482,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.5.0", features = ["xsd"] }
+greenter = { version = "0.6.0", features = ["xsd"] }
 ```
 
 ```rust
@@ -549,8 +553,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.5.0
-git push origin v0.5.0
+git tag v0.6.0
+git push origin v0.6.0
 ```
 
 El repositorio debe tener configurado el secreto

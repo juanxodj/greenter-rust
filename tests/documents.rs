@@ -186,6 +186,33 @@ fn builds_reversion_xml() {
 }
 
 #[test]
+fn round_trips_retention_perception_and_reversion() {
+    let xml = retention().xml().unwrap();
+    let parsed = greenter::parse::retention(&xml).unwrap();
+    assert_eq!(parsed.xml().unwrap(), xml);
+    assert!(matches!(
+        greenter::parse::document(&xml).unwrap(),
+        greenter::ParsedDocument::Retention(_)
+    ));
+
+    let xml = perception().xml().unwrap();
+    let parsed = greenter::parse::perception(&xml).unwrap();
+    assert_eq!(parsed.xml().unwrap(), xml);
+    assert!(matches!(
+        greenter::parse::document(&xml).unwrap(),
+        greenter::ParsedDocument::Perception(_)
+    ));
+
+    let xml = reversion().xml().unwrap();
+    let parsed = greenter::parse::reversion(&xml).unwrap();
+    assert_eq!(parsed.xml().unwrap(), xml);
+    assert!(matches!(
+        greenter::parse::document(&xml).unwrap(),
+        greenter::ParsedDocument::Reversion(_)
+    ));
+}
+
+#[test]
 fn rejects_invalid_withholding_and_perception_documents() {
     let mut invalid = retention();
     invalid.id = "F001-1".into();
