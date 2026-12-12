@@ -387,7 +387,6 @@ y una prueba en BETA.
 
 - [x] Parsear XML UBL 2.1 a los modelos de Rust: factura, boleta, notas, RC,
   RA, retención, percepción y reversión mediante `greenter::parse`.
-- [ ] Parsear guía de remisión (requiere el modelo de Fase 5).
 - [x] Test de ida y vuelta: generar → parsear → regenerar, y comparar. Incluye
   factura con extras, boleta, notas, RC, RA, retención, percepción, reversión,
   detracción y percepción/retención a nivel de factura.
@@ -419,6 +418,8 @@ y una prueba en BETA.
 - [ ] Modelo y XML UBL 2.1 `DespatchAdvice` para la **guía remitente (09)** y la
   **guía transportista (31)**: traslado, envío, vehículos, conductores, puntos
   de partida y llegada, y documentos relacionados.
+- [ ] Parsear `DespatchAdvice` a los modelos de GRE (`parse::despatch`) con test
+  de ida y vuelta.
 - [ ] Cliente REST de GRE con autenticación OAuth2 (obtener y renovar el token
   con client_id/secret y usuario SOL).
 - [ ] Envío del ZIP, consulta del ticket y descarga del CDR.
