@@ -1,6 +1,6 @@
 [package]
 name = "greenter"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "Electronic invoicing for SUNAT Peru"
 license = "MIT"
@@ -18,6 +18,7 @@ blocking = ["reqwest/blocking"]
 validate-xml = []
 xsd = ["dep:libxml"]
 report = ["dep:askama", "dep:qrcode"]
+pdf = ["report", "dep:printpdf"]
 
 [dependencies]
 base64 = "0.22"
@@ -28,6 +29,7 @@ flate2 = "1"
 openssl = "0.10"
 quick-xml = "0.41"
 qrcode = { version = "0.15", default-features = false, features = ["std", "svg"], optional = true }
+printpdf = { version = "0.13", default-features = false, optional = true }
 roxmltree = "0.21"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
@@ -41,5 +43,9 @@ zip = { version = "=9.2.3", default-features = false, features = ["deflate"] }
 insta = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
+[[example]]
+name = "report"
+required-features = ["report"]
+
 [package.metadata.docs.rs]
-features = ["blocking", "validate-xml", "report"]
+features = ["blocking", "validate-xml", "report", "pdf"]

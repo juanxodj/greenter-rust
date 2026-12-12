@@ -2,6 +2,17 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.8.0] - 2026-12-11
+
+- Nueva feature opcional `pdf` (requiere `report`) con generación de PDF
+  mediante `printpdf`, sin dependencias externas.
+- `render_pdf_invoice`, `render_pdf_receipt`, `render_pdf_note`,
+  `render_pdf_retention`, `render_pdf_perception` y `render_pdf_document`.
+- Formatos PDF A4 y ticket de 80 mm; incluye el valor resumen como texto
+  cuando se proporciona el `DigestValue`.
+- Ejemplo `examples/report.rs` para generar HTML y PDF de muestra en
+  `out/reports/`.
+
 ## [0.7.0] - 2026-12-11
 
 - Nueva feature opcional `report` con plantillas HTML para factura, boleta,

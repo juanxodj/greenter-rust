@@ -398,8 +398,10 @@ y una prueba en BETA.
 - [x] Plantillas HTML (`askama`) para factura, boleta, notas, retención y
   percepción, con QR SVG cuando se proporciona el hash firmado.
 - [ ] Plantilla HTML de guía de remisión (requiere el modelo de Fase 5).
-- [ ] Generación de PDF sin wkhtmltopdf (`typst` o `printpdf`).
-- [ ] Formatos PDF A4 y ticket de 80 mm (el HTML ya soporta ambos).
+- [x] Generación de PDF sin wkhtmltopdf (`printpdf`) para factura, boleta,
+  notas, retención y percepción.
+- [x] Formatos PDF A4 y ticket de 80 mm.
+- [x] Ejemplo `examples/report.rs` que escribe HTML y PDF en `out/reports/`.
 
 ### Transversal
 

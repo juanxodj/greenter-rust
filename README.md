@@ -400,6 +400,29 @@ let html = report::render_invoice(&documento, &options)?;
 - `PageFormat::Ticket80` genera el formato de 80 mm.
 - El QR SVG se incluye solo cuando se proporciona el `digest_value`.
 
+Para PDF, activa también la feature `pdf`:
+
+```toml
+greenter = { version = "0.8", features = ["pdf"] }
+```
+
+```rust
+let bytes = greenter::report::render_pdf_invoice(&documento, &options)?;
+std::fs::write("factura.pdf", bytes)?;
+```
+
+También existen `render_pdf_note`, `render_pdf_retention`,
+`render_pdf_perception` y `render_pdf_document`. El PDF incluye el valor
+resumen como texto cuando se proporciona el hash.
+
+Para generar archivos de muestra:
+
+```bash
+cargo run --features pdf --example report
+open out/reports/factura.html
+open out/reports/factura.pdf
+```
+
 ## Certificados
 
 Se admiten certificados PEM y PFX/PKCS#12:
@@ -506,7 +529,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.7.0", features = ["xsd"] }
+greenter = { version = "0.8.0", features = ["xsd"] }
 ```
 
 ```rust
@@ -577,8 +600,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.7.0
-git push origin v0.7.0
+git tag v0.8.0
+git push origin v0.8.0
 ```
 
 El repositorio debe tener configurado el secreto

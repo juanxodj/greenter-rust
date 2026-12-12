@@ -118,6 +118,103 @@ fn renders_notes_with_reference_and_reason() {
     assert!(html.contains("Corrección de descripción"));
 }
 
+#[cfg(feature = "pdf")]
+#[test]
+fn renders_pdf_for_sale_and_withholding_documents() {
+    let options = ReportOptions::new();
+    let invoice = invoice();
+    for pdf in [
+        greenter::report::render_pdf_invoice(&invoice, &options).unwrap(),
+        greenter::report::render_pdf_invoice(
+            &invoice,
+            &options.clone().format(PageFormat::Ticket80),
+        )
+        .unwrap(),
+        greenter::report::render_pdf_document(&ParsedDocument::Invoice(invoice.clone()), &options)
+            .unwrap(),
+    ] {
+        assert!(pdf.starts_with(b"%PDF"));
+        assert!(pdf.len() > 500);
+    }
+
+    let note = Note::builder(
+        "FC01-1",
+        date(),
+        company(),
+        client(),
+        NoteKind::Credit,
+        "F001-1",
+    )
+    .reason("Corrección")
+    .add_item(item())
+    .build()
+    .unwrap();
+    assert!(greenter::report::render_pdf_note(&note, &options)
+        .unwrap()
+        .starts_with(b"%PDF"));
+
+    let retention = Retention {
+        id: "R001-1".into(),
+        issue_date: date(),
+        issue_time: None,
+        company: company(),
+        provider: client(),
+        regime: "01".into(),
+        percent: dec!(3),
+        retained_amount: dec!(3),
+        paid_amount: dec!(115),
+        observation: None,
+        rounding: None,
+        details: vec![RetentionDetail {
+            document_type: "01".into(),
+            document_id: "F001-1".into(),
+            issue_date: date(),
+            total_amount: dec!(118),
+            currency: "PEN".into(),
+            payments: vec![],
+            retention_date: None,
+            retained_amount: None,
+            payable_amount: None,
+            exchange_rate: None,
+        }],
+    };
+    assert!(greenter::report::render_pdf_retention(&retention, &options)
+        .unwrap()
+        .starts_with(b"%PDF"));
+
+    let perception = Perception {
+        id: "P001-1".into(),
+        issue_date: date(),
+        issue_time: None,
+        company: company(),
+        provider: client(),
+        regime: "01".into(),
+        percent: dec!(2),
+        perceived_amount: dec!(2),
+        collected_amount: dec!(120),
+        observation: None,
+        rounding: None,
+        exceptional_indicator: None,
+        details: vec![PerceptionDetail {
+            document_type: "01".into(),
+            document_id: "F001-1".into(),
+            issue_date: date(),
+            total_amount: dec!(118),
+            currency: "PEN".into(),
+            collections: vec![],
+            perception_date: None,
+            perceived_amount: None,
+            collectible_amount: None,
+            exchange_rate: None,
+        }],
+    };
+    assert!(
+        greenter::report::render_pdf_perception(&perception, &options)
+            .unwrap()
+            .starts_with(b"%PDF")
+    );
+}
+
 #[test]
 fn renders_retention_and_perception() {
     let retention = Retention {
