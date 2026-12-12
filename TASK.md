@@ -3,6 +3,8 @@
 > **Publicación pausada:** no subir nuevas versiones a crates.io por ahora.
 > El tag `v0.8.1` existe, pero su publicación falló por el límite `429` de
 > crates.io y no debe reintentarse hasta que el usuario lo indique.
+> El tag apunta a `853c630`; `master` avanzó con `ed42fc6` (README). Antes de
+> publicar, decidir si el tag debe moverse a `master`.
 
 ## Alcance funcional obligatorio
 
