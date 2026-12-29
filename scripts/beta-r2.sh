@@ -3,7 +3,7 @@
 #
 # Run after 2027-01-01, when catalog 11 is expected to accept instructions
 # 06-09 (free taxed, exonerated, unaffected and exported). Instruction 05
-# remains available only until 2026-12-31.
+# remains available only until 2026-12-31; the example skips it afterwards.
 #
 # Required environment variables:
 #   GREENTER_PFX, GREENTER_PFX_PASSWORD

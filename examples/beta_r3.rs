@@ -32,6 +32,7 @@ fn item(affectation: TaxAffectation) -> Item {
         isc_amount: None,
         icbper_amount: None,
         other_tax_amount: None,
+        cargo_transport: None,
     }
 }
 
@@ -74,6 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         document_type: "6".into(),
         document_number: "20000000001".into(),
         name: "CLIENTE DEMO".into(),
+        commercial_name: None,
         address: None,
     };
     let date = Timestamp::now().to_zoned_datetime(TimeZone::UTC).date();
@@ -93,6 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 document_type: "0".into(),
                 document_number: "-".into(),
                 name: "CLIENTE EXTRANJERO".into(),
+                commercial_name: None,
                 address: None,
             },
         )

@@ -2,6 +2,46 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [0.9.0] - 2026-12-29
+
+Paridad con Greenter PHP 5.5.0 y las validaciones SUNAT vigentes desde el
+01/01/2027.
+
+### Añadido
+
+- Contrato de colaboración empresarial (`CollaborationContract`, reglas
+  3497–3502) y otros participantes, con `contract()` y `participant()` en
+  facturas, boletas y notas.
+- Motivos de nota de débito `11`, `12` y `13` (`UnaffectedPenalty`), con las
+  reglas 3507, 2644 y 3230.
+- Tipos de comprobante `25`, `28` y `56`; la baja (`RA`) valida tipo y serie, y
+  las notas pueden modificar documentos `28` y `56`.
+- Transporte de carga por línea (`CargoTransport`, operación `1004`), dirección
+  de destino del cliente y cantidad y periodo en los atributos de producto.
+- `urbanization` y `district` en `Address`; `commercial_name` en `Client`.
+
+### Cambiado
+
+- El código de producto SUNAT debe tener 8 dígitos (3496). La pertenencia al
+  catálogo 25 no se comprueba localmente.
+- Resúmenes generados desde el 01/01/2027: rechazan el código `05` (2256), exigen
+  la tasa de IGV (2992, 3504) y validan el nombre del cliente (2022).
+- `DebitNoteReason::Other` emite `03`; el código `10` no existe en el catálogo.
+- Cada detalle de retención o percepción acepta un solo pago, como el XSD.
+- Un HTTP 401 sin sobre SOAP se informa como error `0102`.
+- **Incompatible:** los literales de `Address`, `Client`, `Item` y
+  `ProductAttribute` necesitan los campos nuevos.
+
+### Corregido
+
+- El resumen diario informa `Percent` también en el tributo gratuito `9996`.
+- `IssueTime` y `DueDate` van antes del tipo de comprobante, como exige UBL.
+- `listName` del tipo de comprobante, que generaba la observación 4252.
+- GTIN con `GTIN-8/12/13/14`, bolsas en `NIU` y detracción siempre en PEN.
+- La dirección de entrega admite solo el país y ya no pierde provincia ni
+  departamento.
+- El emisor de retenciones y percepciones incluye su dirección.
+
 ## [0.8.2] - 2026-12-12
 
 - `getStatusCdr` usa `cdr.is_accepted()`: un CDR rechazado ya no se reporta como
@@ -10,7 +50,7 @@ Todos los cambios relevantes de `greenter` se documentan en este archivo.
   imprime en la primera fila de una descripción multilínea.
 - `amount_in_words(&str)` y `legend_1000(&str)` quedan deprecados en favor de
   las variantes con `Currency` y `Result`.
-- Versión preparada en `master`, **sin publicar** por indicación del usuario.
+- Publicada en crates.io el 17/12/2026.
 
 ## [0.8.1] - 2026-12-12
 

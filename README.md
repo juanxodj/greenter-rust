@@ -30,7 +30,7 @@ Agrega la crate a las dependencias de tu proyecto en `Cargo.toml`:
 
 ```toml
 [dependencies]
-greenter = "0.8.2"
+greenter = "0.9.0"
 ```
 
 Para usar directamente la rama `master` de GitHub:
@@ -68,7 +68,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ubigeo: Some("150101".into()),
                 street: "AV. DEMO 123".into(),
                 city: Some("LIMA".into()),
+                urbanization: None,
                 country_subdivision: Some("LIMA".into()),
+                district: None,
                 country: "PE".into(),
             }),
         },
@@ -76,6 +78,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             document_type: "6".into(),
             document_number: "20000000001".into(),
             name: "CLIENTE DEMO".into(),
+            commercial_name: None,
             address: None,
         },
     )
@@ -95,6 +98,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         isc_amount: None,
         icbper_amount: None,
         other_tax_amount: None,
+        cargo_transport: None,
     })
     .build()?;
 
@@ -200,6 +204,25 @@ Los cargos, descuentos y anticipos se reflejan en `AllowanceCharge`,
 `send()` firma el XML, lo comprime en ZIP, lo codifica en Base64, lo envía por
 SOAP y procesa el CDR de SUNAT.
 
+### Contrato de colaboración empresarial
+
+Desde el 01/01/2027 SUNAT valida el contrato (reglas 3497 a 3502). Se informa
+igual en facturas, boletas y notas:
+
+```rust
+use greenter::{dec, CollaborationContract, ContractKind};
+
+let documento = Invoice::builder("F001-1", fecha, empresa, cliente)
+    .contract(CollaborationContract {
+        kind: ContractKind::Sales,
+        number: "CCE-001".into(),
+        description: "Consorcio sin contabilidad independiente".into(),
+        participation_percent: dec!(60),
+    })
+    .add_item(item)
+    .build()?;
+```
+
 ### Consulta de CDR
 
 `get_status_cdr()` consulta el CDR de una factura, boleta o nota ya emitida:
@@ -300,7 +323,7 @@ También existen funciones específicas: `parse::invoice`, `parse::receipt`,
 Activa la feature opcional:
 
 ```toml
-greenter = { version = "0.8.2", features = ["report"] }
+greenter = { version = "0.9.0", features = ["report"] }
 ```
 
 Genera HTML para factura, boleta, notas, retención y percepción:
@@ -322,7 +345,7 @@ let html = report::render_invoice(&documento, &options)?;
 Para PDF, activa también la feature `pdf`:
 
 ```toml
-greenter = { version = "0.8.2", features = ["pdf"] }
+greenter = { version = "0.9.0", features = ["pdf"] }
 ```
 
 ```rust
@@ -420,6 +443,14 @@ reglas de negocio locales, como la numeración, la identificación, los ítems y
 las cuotas de factura. La aceptación definitiva depende de SUNAT y de las
 reglas aplicables al comprobante.
 
+La crate no puede comprobar, y tu sistema debe controlar:
+
+- Que el código de producto exista en el catálogo 25 (3496); solo se valida que
+  tenga 8 dígitos.
+- Que una nota de crédito no supere los importes del comprobante que modifica
+  (3286 y 3503), porque no conoce el documento original.
+- Que la tasa de IGV del resumen sea la vigente en la fecha (3504).
+
 `sunat_error_description` consulta los errores y las observaciones de la hoja
 `CódigosRetorno` de las reglas SUNAT del 25/11/2026. La tabla se genera sin
 dependencias de Python externas desde el
@@ -449,7 +480,7 @@ La feature `xsd` usa `libxml2` para validar contra un esquema XSD proporcionado
 por la aplicación:
 
 ```toml
-greenter = { version = "0.8.2", features = ["xsd"] }
+greenter = { version = "0.9.0", features = ["xsd"] }
 ```
 
 ```rust
@@ -523,8 +554,8 @@ para revisar dependencias, licencias y fuentes. La publicación se realiza desde
 GitHub Actions al crear un tag semver:
 
 ```bash
-git tag v0.8.2
-git push origin v0.8.2
+git tag v0.9.0
+git push origin v0.9.0
 ```
 
 El repositorio debe tener configurado el secreto

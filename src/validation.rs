@@ -1,8 +1,12 @@
 use crate::{
-    catalog::{Currency, DocumentIdType, DocumentType, TaxAffectation},
+    catalog::{Currency, DebitNoteReason, DocumentIdType, DocumentType, TaxAffectation},
     error::{GreenterError, Result},
-    model::{Invoice, Item, Note, NoteKind, NoteReason, Perception, Retention, Reversion},
+    model::{
+        Client, CollaborationContract, Invoice, Item, Note, NoteKind, NoteReason, Perception,
+        Retention, Reversion, Summary, Voided,
+    },
 };
+use jiff::civil::Date;
 use quick_xml::{events::Event, Reader};
 use rust_decimal::Decimal;
 
@@ -145,6 +149,54 @@ fn validate_client(client_type: &DocumentIdType, number: &str) -> Result<()> {
     Ok(())
 }
 
+/// Start of the validations that SUNAT postponed from 01/08/2026 to 01/01/2027.
+///
+/// SUNAT compares it with the date it processes the document, not with the issue
+/// date. Rules that both periods accept are therefore checked unconditionally;
+/// this date is only used where the old and new formats exclude each other.
+const RULES_2027: Date = jiff::civil::date(2027, 1, 1);
+
+/// SUNAT text rule: a length range, not blank and with no whitespace other than spaces.
+fn valid_text(value: &str, min: usize, max: usize) -> bool {
+    (min..=max).contains(&value.chars().count())
+        && !value.trim().is_empty()
+        && !value.chars().any(|ch| ch.is_whitespace() && ch != ' ')
+}
+
+/// Rules 3497 to 3502. The model already guarantees a valid contract type, a
+/// single contract and the presence of every field.
+fn validate_contract(contract: &CollaborationContract) -> Result<()> {
+    if !valid_text(&contract.number, 1, 50) {
+        return Err(GreenterError::Validation(
+            "contract number must contain 1 to 50 characters on one line".into(),
+        ));
+    }
+    if !valid_text(&contract.description, 1, 250) {
+        return Err(GreenterError::Validation(
+            "contract description must contain 1 to 250 characters on one line".into(),
+        ));
+    }
+    let percent = contract.participation_percent;
+    if percent <= Decimal::ZERO || percent >= Decimal::from(100) || percent.normalize().scale() > 2
+    {
+        return Err(GreenterError::Validation(
+            "contract participation must be greater than 0 and lower than 100, with up to two decimals"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_contract_data(
+    contract: Option<&CollaborationContract>,
+    participants: &[Client],
+) -> Result<()> {
+    contract.map(validate_contract).transpose()?;
+    participants.iter().try_for_each(|participant| {
+        validate_client(&participant.document_type, &participant.document_number)
+    })
+}
+
 fn validate_items(items: &[Item], nrus_receipt: bool) -> Result<()> {
     if items.is_empty() {
         return Err(GreenterError::Validation(
@@ -161,6 +213,16 @@ fn validate_items(items: &[Item], nrus_receipt: bool) -> Result<()> {
         if item.unit_code.trim().is_empty() {
             return Err(GreenterError::Validation(
                 "item unit code is required".into(),
+            ));
+        }
+        // Rule 3496 (format). Membership in catalog 25 is left to SUNAT.
+        if item
+            .sunat_code
+            .as_deref()
+            .is_some_and(|code| code.len() != 8 || !code.bytes().all(|byte| byte.is_ascii_digit()))
+        {
+            return Err(GreenterError::Validation(
+                "item SUNAT product code must contain exactly 8 digits (catalog 25)".into(),
             ));
         }
         if item.quantity <= Decimal::ZERO {
@@ -242,6 +304,7 @@ pub fn validate_invoice(invoice: &Invoice) -> Result<()> {
         ));
     }
     validate_ruc(&invoice.company.ruc)?;
+    validate_contract_data(invoice.contract.as_ref(), &invoice.participants)?;
     validate_invoice_id(&invoice.id, &invoice.document_type)?;
     let client_type = invoice.client.document_type.code();
     if client_type != "0" {
@@ -361,6 +424,7 @@ fn validate_invoice_installments(invoice: &Invoice, total: Decimal) -> Result<()
 pub fn validate_note(note: &Note) -> Result<()> {
     validate_items(&note.items, false)?;
     validate_ruc(&note.company.ruc)?;
+    validate_contract_data(note.contract.as_ref(), &note.participants)?;
     validate_client(&note.client.document_type, &note.client.document_number)?;
     if !matches!(
         (note.kind, note.reason_code),
@@ -381,6 +445,14 @@ pub fn validate_note(note: &Note) -> Result<()> {
             "note reason must contain 1 to 500 characters on one line".into(),
         ));
     }
+    if note.items.iter().any(|item| item.cargo_transport.is_some()) {
+        return Err(GreenterError::Validation(
+            "cargo transport is only supported in invoice lines".into(),
+        ));
+    }
+    if let NoteReason::Debit(reason) = note.reason_code {
+        validate_debit_affectations(reason, &note.items)?;
+    }
     if note.installments.len() > 999 {
         return Err(GreenterError::Validation(
             "installment IDs are limited to three digits".into(),
@@ -390,11 +462,14 @@ pub fn validate_note(note: &Note) -> Result<()> {
     let expected_prefix = match note.reference_type.as_str() {
         "01" => b'F',
         "03" => b'B',
-        _ => {
-            return Err(GreenterError::Validation(
-                "note reference type must be invoice (01) or receipt (03)".into(),
-            ))
+        "28" | "56" => {
+            validate_note_id(&note.id, b'F')?;
+            return validate_authorized_reference(&note.reference_type, &note.reference_id);
         }
+        _ => return Err(GreenterError::Validation(
+            "note reference type must be invoice (01), receipt (03), TUUA label (28) or SEAE (56)"
+                .into(),
+        )),
     };
     validate_note_id(&note.id, expected_prefix)?;
     let (series, _) = split_document_id(&note.reference_id)?;
@@ -402,6 +477,125 @@ pub fn validate_note(note: &Note) -> Result<()> {
         return Err(GreenterError::Validation(
             "note reference series is inconsistent with its document type".into(),
         ));
+    }
+    Ok(())
+}
+
+/// Rules 3507 (penalties are unaffected operations), 2644 and 3230 (IVAP).
+fn validate_debit_affectations(reason: DebitNoteReason, items: &[Item]) -> Result<()> {
+    for item in items {
+        let affectation = item.tax_affectation;
+        let ivap = affectation == TaxAffectation::TaxedIvap;
+        if reason == DebitNoteReason::UnaffectedPenalty
+            && !crate::ubl::is_free(affectation)
+            && affectation != TaxAffectation::Unaffected
+        {
+            return Err(GreenterError::Validation(
+                "penalty debit notes (13) only accept unaffected operations".into(),
+            ));
+        }
+        if ivap != (reason == DebitNoteReason::IvapAdjustment) {
+            return Err(GreenterError::Validation(
+                "IVAP items require a debit note for IVAP adjustments (12), and vice versa".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Rules 2117 and 2205 for the documents authorized from 2027.
+fn validate_authorized_reference(document_type: &str, id: &str) -> Result<()> {
+    let valid = id.split_once('-').is_some_and(|(series, number)| {
+        valid_authorized_series(document_type, series)
+            && (1..=9).contains(&number.len())
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+            && number.bytes().any(|byte| byte != b'0')
+    });
+    if !valid {
+        return Err(GreenterError::Validation(format!(
+            "referenced document {id} has an invalid format for type {document_type}"
+        )));
+    }
+    Ok(())
+}
+
+fn valid_authorized_series(document_type: &str, series: &str) -> bool {
+    let alphanumeric = series.len() == 4
+        && series
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit());
+    let digits = !series.is_empty() && series.bytes().all(|byte| byte.is_ascii_digit());
+    match document_type {
+        "56" => alphanumeric && series.starts_with('C'),
+        "28" => alphanumeric,
+        "25" => alphanumeric && (series.starts_with('F') || digits),
+        _ => (alphanumeric && series.starts_with('F')) || (digits && series.len() <= 4),
+    }
+}
+
+/// Validates business rules for a voided-documents communication
+/// (rules 2308, 2310 and 2312).
+pub fn validate_voided(voided: &Voided) -> Result<()> {
+    validate_ruc(&voided.company.ruc)?;
+    if voided.details.is_empty() {
+        return Err(GreenterError::Validation(
+            "voided communication needs at least one detail".into(),
+        ));
+    }
+    for detail in &voided.details {
+        let code = detail.document_type.code();
+        if !matches!(
+            code,
+            "01" | "07" | "08" | "11" | "14" | "25" | "28" | "30" | "34" | "42" | "56"
+        ) {
+            return Err(GreenterError::Validation(format!(
+                "document type {code} cannot be voided; receipts (03) are voided in a daily summary"
+            )));
+        }
+        if !valid_authorized_series(code, &detail.serie) {
+            return Err(GreenterError::Validation(format!(
+                "voided series {} is invalid for document type {code}",
+                detail.serie
+            )));
+        }
+        if detail.correlativo > 99_999_999 {
+            return Err(GreenterError::Validation(
+                "voided document number must contain up to 8 digits".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Daily summary rules in force since 01/01/2027 (2256, 2992, 3504 and 2022).
+///
+/// `generation_date` is the date the summary is issued, so it stands for the
+/// processing date that SUNAT uses to enable them.
+pub(crate) fn validate_summary_2027(summary: &Summary) -> Result<()> {
+    if summary.generation_date < RULES_2027 {
+        return Ok(());
+    }
+    for detail in &summary.details {
+        if !detail.free.combined.is_zero() {
+            return Err(GreenterError::Validation(
+                "summary code 05 was disabled on 2027-01-01; report free amounts by category (06-09)"
+                    .into(),
+            ));
+        }
+        if detail.igv_percent <= Decimal::ZERO {
+            return Err(GreenterError::Validation(
+                "summary lines require the IGV rate in force since 2027-01-01".into(),
+            ));
+        }
+        if detail
+            .customer_name
+            .as_deref()
+            .is_some_and(|name| !valid_text(name, 3, 250))
+        {
+            return Err(GreenterError::Validation(
+                "summary customer name must contain 3 to 250 characters on one line".into(),
+            ));
+        }
     }
     Ok(())
 }
@@ -440,6 +634,16 @@ pub fn validate_retention(retention: &Retention) -> Result<()> {
             "retention percent and amount cannot be negative".into(),
         ));
     }
+    // The SUNAT schema accepts one payment per referenced document.
+    if retention
+        .details
+        .iter()
+        .any(|value| value.payments.len() > 1)
+    {
+        return Err(GreenterError::Validation(
+            "each retention detail accepts one payment; add a detail per payment".into(),
+        ));
+    }
     for detail in &retention.details {
         validate_document_reference(&detail.document_id)?;
     }
@@ -462,6 +666,15 @@ pub fn validate_perception(perception: &Perception) -> Result<()> {
     if perception.percent < Decimal::ZERO || perception.perceived_amount < Decimal::ZERO {
         return Err(GreenterError::Validation(
             "perception percent and amount cannot be negative".into(),
+        ));
+    }
+    if perception
+        .details
+        .iter()
+        .any(|value| value.collections.len() > 1)
+    {
+        return Err(GreenterError::Validation(
+            "each perception detail accepts one collection; add a detail per collection".into(),
         ));
     }
     for detail in &perception.details {
@@ -558,6 +771,7 @@ mod tests {
             isc_amount: None,
             icbper_amount: None,
             other_tax_amount: None,
+            cargo_transport: None,
         }
     }
 
@@ -566,6 +780,7 @@ mod tests {
             document_type,
             document_number: "20000000001".into(),
             name: "CLIENTE".into(),
+            commercial_name: None,
             address: None,
         }
     }
@@ -605,6 +820,7 @@ mod tests {
                 document_type: DocumentIdType::Other,
                 document_number: String::new(),
                 name: "PUBLICO GENERAL".into(),
+                commercial_name: None,
                 address: None,
             },
         )
@@ -631,6 +847,7 @@ mod tests {
             document_type: DocumentIdType::Other,
             document_number: String::new(),
             name: "PUBLICO GENERAL".into(),
+            commercial_name: None,
             address: None,
         };
         let receipt = |currency, amount| {

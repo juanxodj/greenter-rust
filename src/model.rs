@@ -17,12 +17,20 @@ pub struct Company {
     pub address: Option<Address>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Address {
     pub ubigeo: Option<String>,
     pub street: String,
+    /// Urbanización (`CitySubdivisionName`).
+    #[serde(default)]
+    pub urbanization: Option<String>,
+    /// Provincia (`CityName`).
     pub city: Option<String>,
+    /// Departamento (`CountrySubentity`).
     pub country_subdivision: Option<String>,
+    /// Distrito (`District`).
+    #[serde(default)]
+    pub district: Option<String>,
     pub country: String,
 }
 
@@ -31,6 +39,9 @@ pub struct Client {
     pub document_type: DocumentIdType,
     pub document_number: String,
     pub name: String,
+    /// Trade name, emitted for the receiver of retentions and perceptions.
+    #[serde(default)]
+    pub commercial_name: Option<String>,
     pub address: Option<Address>,
 }
 
@@ -50,6 +61,7 @@ pub struct Item {
     pub tax_affectation: TaxAffectation,
     pub product_code: Option<String>,
     pub gtin: Option<String>,
+    /// SUNAT product code (catalog 25): exactly eight digits (rule 3496).
     pub sunat_code: Option<String>,
     pub attributes: Vec<ProductAttribute>,
     pub charges: Vec<AllowanceCharge>,
@@ -57,13 +69,116 @@ pub struct Item {
     pub isc_amount: Option<Decimal>,
     pub icbper_amount: Option<Decimal>,
     pub other_tax_amount: Option<Decimal>,
+    /// Cargo transport subject to detraction (operation type `1004`).
+    #[serde(default)]
+    pub cargo_transport: Option<CargoTransport>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ProductAttribute {
     pub name: String,
     pub code: String,
     pub value: Option<String>,
+    #[serde(default)]
+    pub quantity: Option<Decimal>,
+    #[serde(default)]
+    pub quantity_unit: Option<String>,
+    #[serde(default)]
+    pub start_date: Option<Date>,
+    /// Time in `HH:MM:SS` format.
+    #[serde(default)]
+    pub start_time: Option<String>,
+    #[serde(default)]
+    pub end_date: Option<Date>,
+    #[serde(default)]
+    pub duration_days: Option<u32>,
+}
+
+/// Cargo transport service of an invoice line. All amounts are in PEN.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CargoTransport {
+    pub origin: Option<TransportPoint>,
+    pub destination: Option<TransportPoint>,
+    pub trip_detail: Option<String>,
+    /// Reference value of the transport service (`01`).
+    pub reference_value: Option<Decimal>,
+    /// Reference value over the effective load (`02`).
+    pub effective_load_value: Option<Decimal>,
+    /// Reference value over the nominal payload (`03`).
+    pub nominal_load_value: Option<Decimal>,
+    #[serde(default)]
+    pub legs: Vec<TransportLeg>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TransportPoint {
+    pub ubigeo: String,
+    pub address: Option<String>,
+}
+
+/// Leg of a cargo transport trip.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TransportLeg {
+    pub id: String,
+    pub origin_ubigeo: Option<String>,
+    pub destination_ubigeo: Option<String>,
+    pub description: Option<String>,
+    pub effective_load_value: Option<Decimal>,
+    pub nominal_load_value: Option<Decimal>,
+    #[serde(default)]
+    pub vehicles: Vec<TransportVehicle>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TransportVehicle {
+    /// MTC vehicle configuration (D.S. 058-2003-MTC).
+    pub configuration: Option<String>,
+    /// Payload in metric tons.
+    pub payload: Option<Decimal>,
+    /// Effective load in metric tons.
+    pub effective_load: Option<Decimal>,
+    pub reference_value_per_ton: Option<Decimal>,
+    /// Whether the empty-return factor applies.
+    pub empty_return: Option<bool>,
+}
+
+/// Role of the issuer in a business collaboration contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContractKind {
+    /// `1`: the issuer sells as part of the contract.
+    Sales,
+    /// `2`: the issuer sells to a participant of the contract.
+    Acquisitions,
+}
+
+impl ContractKind {
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "1" => Some(Self::Sales),
+            "2" => Some(Self::Acquisitions),
+            _ => None,
+        }
+    }
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Sales => "1",
+            Self::Acquisitions => "2",
+        }
+    }
+}
+
+/// Business collaboration contract without independent accounting
+/// (rules 3497 to 3502).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CollaborationContract {
+    pub kind: ContractKind,
+    /// Number or name of the contract, 1 to 50 characters.
+    pub number: String,
+    /// Description, 1 to 250 characters.
+    pub description: String,
+    /// Greater than 0 and lower than 100, with up to two decimals.
+    pub participation_percent: Decimal,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -187,6 +302,14 @@ pub struct Invoice {
     pub delivery_address: Option<Address>,
     pub incoterm: Option<String>,
     pub sales_agent: Option<Agent>,
+    #[serde(default)]
+    pub contract: Option<CollaborationContract>,
+    /// Other participants associated with the transaction.
+    #[serde(default)]
+    pub participants: Vec<Client>,
+    /// Customer address at the place of destination (Zofratacna sales).
+    #[serde(default)]
+    pub destination_address: Option<Address>,
 }
 
 impl Invoice {
@@ -224,6 +347,9 @@ impl Invoice {
                 delivery_address: None,
                 incoterm: None,
                 sales_agent: None,
+                contract: None,
+                participants: vec![],
+                destination_address: None,
             },
         }
     }
@@ -328,6 +454,19 @@ impl InvoiceBuilder {
         self.invoice.sales_agent = Some(value);
         self
     }
+    /// Declares the business collaboration contract of the operation.
+    pub fn contract(mut self, value: CollaborationContract) -> Self {
+        self.invoice.contract = Some(value);
+        self
+    }
+    pub fn participant(mut self, value: Client) -> Self {
+        self.invoice.participants.push(value);
+        self
+    }
+    pub fn destination_address(mut self, value: Address) -> Self {
+        self.invoice.destination_address = Some(value);
+        self
+    }
     pub fn build(self) -> crate::error::Result<Invoice> {
         if self.invoice.items.is_empty() {
             return Err(crate::error::GreenterError::Validation(
@@ -407,6 +546,11 @@ pub struct Note {
     pub delivery_address: Option<Address>,
     pub incoterm: Option<String>,
     pub sales_agent: Option<Agent>,
+    #[serde(default)]
+    pub contract: Option<CollaborationContract>,
+    /// Other participants associated with the transaction.
+    #[serde(default)]
+    pub participants: Vec<Client>,
 }
 
 impl Note {
@@ -452,6 +596,8 @@ impl Note {
                 delivery_address: None,
                 incoterm: None,
                 sales_agent: None,
+                contract: None,
+                participants: vec![],
             },
         }
     }
@@ -563,6 +709,15 @@ impl NoteBuilder {
     }
     pub fn sales_agent(mut self, value: Agent) -> Self {
         self.note.sales_agent = Some(value);
+        self
+    }
+    /// Declares the business collaboration contract of the operation.
+    pub fn contract(mut self, value: CollaborationContract) -> Self {
+        self.note.contract = Some(value);
+        self
+    }
+    pub fn participant(mut self, value: Client) -> Self {
+        self.note.participants.push(value);
         self
     }
     pub fn build(self) -> crate::error::Result<Note> {
@@ -753,7 +908,8 @@ pub struct Reversion {
 
 /// Free-operation amounts reported in a daily summary.
 ///
-/// `combined` is the legacy value reported with `InstructionID` 05.
+/// `combined` is the legacy value reported with `InstructionID` 05, which SUNAT
+/// rejects from 01/01/2027 (rule 2256).
 /// The category fields are reported with 06-09 and must not be combined
 /// with `combined`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -823,6 +979,8 @@ pub struct SummaryDetail {
     pub total: Decimal,
     pub taxable: Decimal,
     pub igv: Decimal,
+    /// IGV rate in force, required on every line from 01/01/2027 even when it
+    /// has no taxed amount (rules 2992 and 3504).
     pub igv_percent: Decimal,
     #[serde(default)]
     pub exonerated: Decimal,

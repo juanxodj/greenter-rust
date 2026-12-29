@@ -2,10 +2,12 @@ use crate::{
     catalog::AllowanceChargeReason,
     error::Result,
     model::{
-        Address, AllowanceCharge, Client, Company, DespatchReference, Detraccion,
-        DocumentReference, ExchangeRate, Invoice, InvoicePerception, InvoiceRetention, Item,
-        Legend, Note, Payment, PaymentInstallment, PaymentMeans, Perception, PerceptionDetail,
-        PrepaidPayment, Retention, RetentionDetail, Reversion, Summary, SummaryInstruction, Voided,
+        Address, AllowanceCharge, CargoTransport, Client, CollaborationContract, Company,
+        DespatchReference, Detraccion, DocumentReference, ExchangeRate, Invoice, InvoicePerception,
+        InvoiceRetention, Item, Legend, Note, Payment, PaymentInstallment, PaymentMeans,
+        Perception, PerceptionDetail, PrepaidPayment, ProductAttribute, Retention, RetentionDetail,
+        Reversion, Summary, SummaryInstruction, TransportLeg, TransportPoint, TransportVehicle,
+        Voided,
     },
     TaxAffectation,
 };
@@ -472,7 +474,20 @@ fn references(values: &[DocumentReference]) -> String {
         e(&value.id), e(&value.document_type)
     )).collect()
 }
-fn advanced_references(order: Option<&str>, despatches: &[DespatchReference]) -> String {
+fn contract_reference(contract: &CollaborationContract) -> String {
+    format!(
+        "<cac:ContractDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode><cbc:DocumentDescription>{}</cbc:DocumentDescription><cac:IssuerParty><cac:PartyLegalEntity><cac:ShareholderParty><cbc:PartecipationPercent>{}</cbc:PartecipationPercent></cac:ShareholderParty></cac:PartyLegalEntity></cac:IssuerParty></cac:ContractDocumentReference>",
+        e(&contract.number),
+        contract.kind.code(),
+        e(&contract.description),
+        money(contract.participation_percent)
+    )
+}
+fn advanced_references(
+    order: Option<&str>,
+    despatches: &[DespatchReference],
+    contract: Option<&CollaborationContract>,
+) -> String {
     let order = order
         .map(|id| {
             format!(
@@ -485,7 +500,8 @@ fn advanced_references(order: Option<&str>, despatches: &[DespatchReference]) ->
         "<cac:DespatchDocumentReference><cbc:ID>{}</cbc:ID><cbc:DocumentTypeCode>{}</cbc:DocumentTypeCode></cac:DespatchDocumentReference>",
         e(&value.id), e(&value.document_type)
     )).collect::<String>();
-    format!("{order}{despatches}")
+    let contract = contract.map(contract_reference).unwrap_or_default();
+    format!("{order}{despatches}{contract}")
 }
 fn payment_extras(
     means: Option<&PaymentMeans>,
@@ -501,7 +517,7 @@ fn payment_extras(
     )).unwrap_or_default();
     let detraccion = detraccion.map(|value| format!(
         "<cac:PaymentMeans><cbc:ID>Detraccion</cbc:ID><cbc:PaymentMeansCode>{}</cbc:PaymentMeansCode><cac:PayeeFinancialAccount><cbc:ID>{}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans><cac:PaymentTerms><cbc:ID>Detraccion</cbc:ID><cbc:PaymentMeansID>{}</cbc:PaymentMeansID><cbc:PaymentPercent>{:.2}</cbc:PaymentPercent><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms>",
-        e(&value.payment_code), e(&value.bank_account), e(&value.good_service_code), value.percent, e(currency), money(value.amount)
+        e(&value.payment_code), e(&value.bank_account), e(&value.good_service_code), value.percent, "PEN", money(value.amount)
     )).unwrap_or_default();
     let perception = perception.map(|value| format!(
         "<cac:PaymentTerms><cbc:ID>Percepcion</cbc:ID><cbc:Amount currencyID=\"{}\">{}</cbc:Amount></cac:PaymentTerms><cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:AllowanceChargeReasonCode>{}</cbc:AllowanceChargeReasonCode><cbc:MultiplierFactorNumeric>{:.5}</cbc:MultiplierFactorNumeric><cbc:Amount currencyID=\"{}\">{}</cbc:Amount><cbc:BaseAmount currencyID=\"{}\">{}</cbc:BaseAmount></cac:AllowanceCharge>",
@@ -513,11 +529,44 @@ fn payment_extras(
     )).unwrap_or_default();
     format!("{means}{detraccion}{perception}{retention}")
 }
-fn delivery_extras(address: Option<&crate::model::Address>, incoterm: Option<&str>) -> String {
-    let delivery = address.map(|value| format!(
-        "<cac:Delivery><cac:DeliveryLocation><cac:Address><cbc:ID>{}</cbc:ID><cac:AddressLine><cbc:Line>{}</cbc:Line></cac:AddressLine><cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country></cac:Address></cac:DeliveryLocation></cac:Delivery>",
-        e(value.ubigeo.as_deref().unwrap_or("")), e(&value.street), e(&value.country)
-    )).unwrap_or_default();
+/// Emits `<{tag}>value</{tag}>`, or nothing when the value is missing or blank.
+fn optional_tag(tag: &str, value: Option<&str>) -> String {
+    value
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| format!("<{tag}>{}</{tag}>", e(value)))
+        .unwrap_or_default()
+}
+fn address_line(street: Option<&str>) -> String {
+    let line = optional_tag("cbc:Line", street);
+    if line.is_empty() {
+        line
+    } else {
+        format!("<cac:AddressLine>{line}</cac:AddressLine>")
+    }
+}
+/// `cac:Address` with ubigeo. Only the country is mandatory, so an exported
+/// service can declare just the country where it is used (rule 3098).
+fn ubigeo_address(address: &Address) -> String {
+    format!(
+        "<cac:Address>{}{}{}{}{}{}<cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country></cac:Address>",
+        optional_tag("cbc:ID", address.ubigeo.as_deref()),
+        optional_tag("cbc:CitySubdivisionName", address.urbanization.as_deref()),
+        optional_tag("cbc:CityName", address.city.as_deref()),
+        optional_tag("cbc:CountrySubentity", address.country_subdivision.as_deref()),
+        optional_tag("cbc:District", address.district.as_deref()),
+        address_line(Some(&address.street)),
+        e(&address.country)
+    )
+}
+fn delivery_extras(address: Option<&Address>, incoterm: Option<&str>) -> String {
+    let delivery = address
+        .map(|value| {
+            format!(
+                "<cac:Delivery><cac:DeliveryLocation>{}</cac:DeliveryLocation></cac:Delivery>",
+                ubigeo_address(value)
+            )
+        })
+        .unwrap_or_default();
     let incoterm = incoterm
         .map(|value| {
             format!(
@@ -563,10 +612,229 @@ fn party(company: &crate::model::Company, agent: Option<&crate::model::Agent>) -
     format!("<cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"6\">{}</cbc:ID></cac:PartyIdentification>{commercial_name}{address}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName><cbc:CompanyID schemeID=\"6\">{}</cbc:CompanyID><cac:RegistrationAddress><cbc:AddressTypeCode listAgencyName=\"PE:SUNAT\" listName=\"Establecimientos anexos\">0000</cbc:AddressTypeCode></cac:RegistrationAddress></cac:PartyLegalEntity>{contact}{agent}</cac:Party>",
          e(&company.ruc), e(&company.name), e(&company.ruc))
 }
-fn client_party(client: &crate::model::Client) -> String {
-    format!("<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName><cbc:CompanyID schemeID=\"{}\">{}</cbc:CompanyID></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>",
+fn client_party(client: &Client, destination: Option<&Address>, participants: &[Client]) -> String {
+    let destination = destination
+        .map(|value| {
+            format!(
+                "<cac:PhysicalLocation>{}</cac:PhysicalLocation>",
+                ubigeo_address(value)
+            )
+        })
+        .unwrap_or_default();
+    let participants = participants
+        .iter()
+        .map(|value| format!(
+            "<cac:ShareholderParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification><cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:ShareholderParty>",
+            e(value.document_type.code()), e(&value.document_number), e(&value.name)
+        ))
+        .collect::<String>();
+    format!("<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName>{destination}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName><cbc:CompanyID schemeID=\"{}\">{}</cbc:CompanyID>{participants}</cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>",
         e(client.document_type.code()), e(&client.document_number),
         e(&client.name), e(&client.name), e(client.document_type.code()), e(&client.document_number))
+}
+fn gtin_identification(code: &str) -> String {
+    let scheme = match code.len() {
+        length @ (8 | 12 | 13 | 14) => format!(" schemeID=\"GTIN-{length}\""),
+        _ => String::new(),
+    };
+    format!(
+        "<cac:StandardItemIdentification><cbc:ID{scheme}>{}</cbc:ID></cac:StandardItemIdentification>",
+        e(code)
+    )
+}
+fn item_property(attribute: &ProductAttribute) -> String {
+    let quantity = attribute
+        .quantity
+        .map(|value| {
+            let unit = attribute
+                .quantity_unit
+                .as_deref()
+                .map(|unit| format!(" unitCode=\"{}\"", e(unit)))
+                .unwrap_or_default();
+            format!(
+                "<cbc:ValueQuantity{unit}>{}</cbc:ValueQuantity>",
+                money(value)
+            )
+        })
+        .unwrap_or_default();
+    let period = format!(
+        "{}{}{}{}",
+        optional_tag(
+            "cbc:StartDate",
+            attribute.start_date.map(|date| date.to_string()).as_deref()
+        ),
+        optional_tag("cbc:StartTime", attribute.start_time.as_deref()),
+        optional_tag(
+            "cbc:EndDate",
+            attribute.end_date.map(|date| date.to_string()).as_deref()
+        ),
+        attribute
+            .duration_days
+            .map(|days| format!(
+                "<cbc:DurationMeasure unitCode=\"DAY\">{days}</cbc:DurationMeasure>"
+            ))
+            .unwrap_or_default()
+    );
+    let period = if period.is_empty() {
+        period
+    } else {
+        format!("<cac:UsabilityPeriod>{period}</cac:UsabilityPeriod>")
+    };
+    format!(
+        "<cac:AdditionalItemProperty><cbc:Name>{}</cbc:Name><cbc:NameCode>{}</cbc:NameCode>{}{quantity}{period}</cac:AdditionalItemProperty>",
+        e(&attribute.name),
+        e(&attribute.code),
+        attribute
+            .value
+            .as_ref()
+            .map(|value| format!("<cbc:Value>{}</cbc:Value>", e(value)))
+            .unwrap_or_default()
+    )
+}
+
+const UBIGEO_ID: &str = "cbc:ID schemeAgencyName=\"PE:INEI\" schemeName=\"Ubigeos\"";
+
+/// Money tag in PEN, the only currency allowed in cargo transport amounts.
+fn pen_amount(tag: &str, value: Option<Decimal>) -> String {
+    value
+        .map(|value| format!("<{tag} currencyID=\"PEN\">{}</{tag}>", money(value)))
+        .unwrap_or_default()
+}
+fn wrapped(tag: &str, content: String) -> String {
+    if content.is_empty() {
+        content
+    } else {
+        format!("<{tag}>{content}</{tag}>")
+    }
+}
+fn transport_point(point: &TransportPoint) -> String {
+    format!(
+        "<{UBIGEO_ID}>{}</cbc:ID>{}",
+        e(&point.ubigeo),
+        address_line(point.address.as_deref())
+    )
+}
+fn transport_event(tag: &str, ubigeo: Option<&str>) -> String {
+    ubigeo
+        .map(|ubigeo| {
+            format!(
+                "<{tag}><cac:Location><{UBIGEO_ID}>{}</cbc:ID></cac:Location></{tag}>",
+                e(ubigeo)
+            )
+        })
+        .unwrap_or_default()
+}
+fn transport_vehicle(vehicle: &TransportVehicle) -> String {
+    let equipment = format!(
+        "{}{}{}",
+        vehicle
+            .configuration
+            .as_deref()
+            .map(|value| format!(
+                "<cbc:SizeTypeCode listAgencyName=\"PE:MTC\" listName=\"Configuracion Vehícular\">{}</cbc:SizeTypeCode>",
+                e(value)
+            ))
+            .unwrap_or_default(),
+        vehicle
+            .empty_return
+            .map(|value| format!(
+                "<cbc:ReturnabilityIndicator>{value}</cbc:ReturnabilityIndicator>"
+            ))
+            .unwrap_or_default(),
+        wrapped(
+            "cac:Delivery",
+            wrapped(
+                "cac:DeliveryTerms",
+                pen_amount("cbc:Amount", vehicle.reference_value_per_ton)
+            )
+        )
+    );
+    let loads = [("01", vehicle.payload), ("02", vehicle.effective_load)]
+        .into_iter()
+        .filter_map(|(id, value)| value.map(|value| (id, value)))
+        .map(|(id, value)| format!(
+            "<cac:MeasurementDimension><cbc:AttributeID>{id}</cbc:AttributeID><cbc:Measure unitCode=\"TNE\">{}</cbc:Measure></cac:MeasurementDimension>",
+            money(value)
+        ))
+        .collect::<String>();
+    wrapped(
+        "cac:TransportHandlingUnit",
+        format!("{}{loads}", wrapped("cac:TransportEquipment", equipment)),
+    )
+}
+fn transport_leg(leg: &TransportLeg) -> String {
+    format!(
+        "<cac:Consignment><cbc:ID>{}</cbc:ID>{}{}{}{}{}{}</cac:Consignment>",
+        e(&leg.id),
+        optional_tag("cbc:CarrierServiceInstructions", leg.description.as_deref()),
+        pen_amount("cbc:DeclaredForCarriageValueAmount", leg.nominal_load_value),
+        transport_event(
+            "cac:PlannedPickupTransportEvent",
+            leg.origin_ubigeo.as_deref()
+        ),
+        transport_event(
+            "cac:PlannedDeliveryTransportEvent",
+            leg.destination_ubigeo.as_deref()
+        ),
+        wrapped(
+            "cac:DeliveryTerms",
+            pen_amount("cbc:Amount", leg.effective_load_value)
+        ),
+        leg.vehicles
+            .iter()
+            .map(transport_vehicle)
+            .collect::<String>()
+    )
+}
+fn cargo_transport(cargo: &CargoTransport) -> String {
+    let destination = cargo
+        .destination
+        .as_ref()
+        .map(|point| {
+            format!(
+                "<cac:DeliveryLocation><cac:Address>{}</cac:Address></cac:DeliveryLocation>",
+                transport_point(point)
+            )
+        })
+        .unwrap_or_default();
+    let origin = cargo
+        .origin
+        .as_ref()
+        .map(|point| wrapped("cac:DespatchAddress", transport_point(point)))
+        .unwrap_or_default();
+    let despatch = wrapped(
+        "cac:Despatch",
+        format!(
+            "{}{origin}",
+            optional_tag("cbc:Instructions", cargo.trip_detail.as_deref())
+        ),
+    );
+    let values = [
+        ("01", cargo.reference_value),
+        ("02", cargo.effective_load_value),
+        ("03", cargo.nominal_load_value),
+    ]
+    .into_iter()
+    .filter(|(_, value)| value.is_some())
+    .map(|(id, value)| {
+        format!(
+            "<cac:DeliveryTerms><cbc:ID>{id}</cbc:ID>{}</cac:DeliveryTerms>",
+            pen_amount("cbc:Amount", value)
+        )
+    })
+    .collect::<String>();
+    let shipment = if cargo.legs.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<cac:Shipment><cbc:ID>01</cbc:ID>{}</cac:Shipment>",
+            cargo.legs.iter().map(transport_leg).collect::<String>()
+        )
+    };
+    wrapped(
+        "cac:Delivery",
+        format!("{destination}{despatch}{values}{shipment}"),
+    )
 }
 fn line_xml(
     index: usize,
@@ -612,14 +880,10 @@ fn line_xml(
     let product_identification = format!(
             "{}{}{}",
             i.product_code.as_ref().map(|code| format!("<cac:SellersItemIdentification><cbc:ID>{}</cbc:ID></cac:SellersItemIdentification>", e(code))).unwrap_or_default(),
-            i.gtin.as_ref().map(|code| format!("<cac:StandardItemIdentification><cbc:ID schemeID=\"GTIN\">{}</cbc:ID></cac:StandardItemIdentification>", e(code))).unwrap_or_default(),
+            i.gtin.as_deref().map(gtin_identification).unwrap_or_default(),
             i.sunat_code.as_ref().map(|code| format!("<cac:CommodityClassification><cbc:ItemClassificationCode>{}</cbc:ItemClassificationCode></cac:CommodityClassification>", e(code))).unwrap_or_default()
         );
-    let attributes = i.attributes.iter().map(|attribute| format!(
-            "<cac:AdditionalItemProperty><cbc:Name>{}</cbc:Name><cbc:NameCode>{}</cbc:NameCode>{}</cac:AdditionalItemProperty>",
-            e(&attribute.name), e(&attribute.code),
-            attribute.value.as_ref().map(|value| format!("<cbc:Value>{}</cbc:Value>", e(value))).unwrap_or_default()
-        )).collect::<String>();
+    let attributes = i.attributes.iter().map(item_property).collect::<String>();
     let item_adjustments = if is_free(i.tax_affectation) {
         String::new()
     } else {
@@ -634,10 +898,9 @@ fn line_xml(
             i.icbper_amount.map(|amount| {
                 let unit_amount = if i.quantity.is_zero() { Decimal::ZERO } else { amount / i.quantity };
                 format!(
-                    "<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cbc:BaseUnitMeasure unitCode=\"{}\">{}</cbc:BaseUnitMeasure><cac:TaxCategory><cbc:PerUnitAmount currencyID=\"{}\">{}</cbc:PerUnitAmount><cac:TaxScheme><cbc:ID>7152</cbc:ID><cbc:Name>ICBPER</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>",
+                    "<cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cbc:BaseUnitMeasure unitCode=\"NIU\">{}</cbc:BaseUnitMeasure><cac:TaxCategory><cbc:PerUnitAmount currencyID=\"{}\">{}</cbc:PerUnitAmount><cac:TaxScheme><cbc:ID>7152</cbc:ID><cbc:Name>ICBPER</cbc:Name><cbc:TaxTypeCode>OTH</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>",
                     e(currency),
                     money(amount),
-                    e(&i.unit_code),
                     i.quantity.trunc(),
                     e(currency),
                     money(unit_amount)
@@ -679,6 +942,9 @@ fn line_xml(
             ),
         )?;
     if line_tag == "InvoiceLine" {
+        if let Some(cargo) = &i.cargo_transport {
+            write_fragment(&mut writer, &cargo_transport(cargo))?;
+        }
         write_fragment(&mut writer, &item_adjustments)?;
     }
     write_fragment(
@@ -759,6 +1025,9 @@ struct HeaderContext<'a> {
     delivery_address: Option<&'a crate::model::Address>,
     incoterm: Option<&'a str>,
     sales_agent: Option<&'a crate::model::Agent>,
+    contract: Option<&'a CollaborationContract>,
+    participants: &'a [Client],
+    destination_address: Option<&'a Address>,
     extra: &'a str,
 }
 
@@ -790,6 +1059,9 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
         delivery_address,
         incoterm,
         sales_agent,
+        contract,
+        participants,
+        destination_address,
         extra,
     } = context;
     let amounts = sale_totals(items, charges, discounts, prepaid)?;
@@ -835,7 +1107,7 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
     };
     let type_code = if document_type == "01" || document_type == "03" {
         format!(
-            "<cbc:InvoiceTypeCode listID=\"{}\" listAgencyName=\"PE:SUNAT\" listName=\"Tipo de Operacion\">{}</cbc:InvoiceTypeCode>",
+            "<cbc:InvoiceTypeCode listID=\"{}\" listAgencyName=\"PE:SUNAT\" listName=\"Tipo de Documento\">{}</cbc:InvoiceTypeCode>",
             e(operation_type), document_type
         )
     } else {
@@ -864,14 +1136,18 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
         "{delivery_details}{payment_details}{payment_terms}{}",
         prepaid_payments(prepaid, currency)
     );
-    let optional = format!(
-        "{}{}{}{}",
+    // UBL order: IssueTime and DueDate go before the type code, notes after it.
+    let times = format!(
+        "{}{}",
         issue_time
             .map(|value| format!("<cbc:IssueTime>{}</cbc:IssueTime>", e(value)))
             .unwrap_or_default(),
         due_date
             .map(|value| format!("<cbc:DueDate>{value}</cbc:DueDate>"))
-            .unwrap_or_default(),
+            .unwrap_or_default()
+    );
+    let notes = format!(
+        "{}{}",
         legends
             .iter()
             .map(|legend| {
@@ -888,7 +1164,7 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
     );
     let document_extras = format!(
         "{}{}{}",
-        advanced_references(order_reference, despatches),
+        advanced_references(order_reference, despatches, contract),
         references(document_references),
         prepaid_references(prepaid, &company.ruc)
     );
@@ -926,8 +1202,9 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
             date
         ),
     )?;
+    write_fragment(&mut writer, &times)?;
     write_fragment(&mut writer, &type_code)?;
-    write_fragment(&mut writer, &optional)?;
+    write_fragment(&mut writer, &notes)?;
     write_fragment(
         &mut writer,
         &format!(
@@ -944,7 +1221,10 @@ fn header(context: HeaderContext<'_>) -> Result<String> {
             party(company, sales_agent)
         ),
     )?;
-    write_fragment(&mut writer, &client_party(client))?;
+    write_fragment(
+        &mut writer,
+        &client_party(client, destination_address, participants),
+    )?;
     write_fragment(&mut writer, &payment_and_delivery)?;
     write_fragment(
         &mut writer,
@@ -1021,6 +1301,9 @@ impl Document for Invoice {
             delivery_address: self.delivery_address.as_ref(),
             incoterm: self.incoterm.as_deref(),
             sales_agent: self.sales_agent.as_ref(),
+            contract: self.contract.as_ref(),
+            participants: &self.participants,
+            destination_address: self.destination_address.as_ref(),
             extra: "",
         })
     }
@@ -1077,6 +1360,9 @@ impl Document for Note {
             delivery_address: self.delivery_address.as_ref(),
             incoterm: self.incoterm.as_deref(),
             sales_agent: self.sales_agent.as_ref(),
+            contract: self.contract.as_ref(),
+            participants: &self.participants,
+            destination_address: None,
             extra: &extra,
         })
     }
@@ -1095,49 +1381,38 @@ fn postal_address(address: Option<&Address>) -> String {
     let Some(address) = address else {
         return String::new();
     };
-    let mut output = String::from("<cac:PostalAddress>");
-    if let Some(ubigeo) = &address.ubigeo {
-        output.push_str(&format!("<cbc:ID>{}</cbc:ID>", e(ubigeo)));
-    }
-    output.push_str(&format!(
-        "<cbc:StreetName>{}</cbc:StreetName>",
-        e(&address.street)
-    ));
-    if let Some(city) = &address.city {
-        output.push_str(&format!("<cbc:CityName>{}</cbc:CityName>", e(city)));
-    }
-    if let Some(subdivision) = &address.country_subdivision {
-        output.push_str(&format!(
-            "<cbc:CountrySubentity>{}</cbc:CountrySubentity>",
-            e(subdivision)
-        ));
-    }
-    output.push_str(&format!(
-        "<cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country>",
+    format!(
+        "<cac:PostalAddress>{}{}{}{}{}{}<cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country></cac:PostalAddress>",
+        optional_tag("cbc:ID", address.ubigeo.as_deref()),
+        optional_tag("cbc:StreetName", Some(&address.street)),
+        optional_tag("cbc:CitySubdivisionName", address.urbanization.as_deref()),
+        optional_tag("cbc:CityName", address.city.as_deref()),
+        optional_tag("cbc:CountrySubentity", address.country_subdivision.as_deref()),
+        optional_tag("cbc:District", address.district.as_deref()),
         e(&address.country)
-    ));
-    output.push_str("</cac:PostalAddress>");
-    output
+    )
+}
+
+fn party_name(name: Option<&str>) -> String {
+    wrapped("cac:PartyName", optional_tag("cbc:Name", name))
 }
 
 fn agent_party(company: &Company) -> String {
     format!(
-        "<cac:AgentParty><cac:PartyIdentification><cbc:ID schemeID=\"6\">{}</cbc:ID></cac:PartyIdentification>{}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:AgentParty>",
+        "<cac:AgentParty><cac:PartyIdentification><cbc:ID schemeID=\"6\">{}</cbc:ID></cac:PartyIdentification>{}{}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:AgentParty>",
         e(&company.ruc),
-        company
-            .commercial_name
-            .as_deref()
-            .map(|name| format!("<cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName>", e(name)))
-            .unwrap_or_default(),
+        party_name(company.commercial_name.as_deref()),
+        postal_address(company.address.as_ref()),
         e(&company.name)
     )
 }
 
 fn receiver_party(client: &Client) -> String {
     format!(
-        "<cac:ReceiverParty><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification>{}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:ReceiverParty>",
+        "<cac:ReceiverParty><cac:PartyIdentification><cbc:ID schemeID=\"{}\">{}</cbc:ID></cac:PartyIdentification>{}{}<cac:PartyLegalEntity><cbc:RegistrationName>{}</cbc:RegistrationName></cac:PartyLegalEntity></cac:ReceiverParty>",
         client.document_type.code(),
         e(&client.document_number),
+        party_name(client.commercial_name.as_deref()),
         postal_address(client.address.as_ref()),
         e(&client.name)
     )
@@ -1260,6 +1535,7 @@ impl Document for Voided {
         format!("{}-RA-{}", self.company.ruc, self.xml_id)
     }
     fn xml(&self) -> Result<String> {
+        crate::validation::validate_voided(self)?;
         voided_documents_xml(
             "RA",
             &self.xml_id,
@@ -1405,6 +1681,7 @@ impl Document for Summary {
         format!("{}-RC-{}", self.company.ruc, self.xml_id)
     }
     fn xml(&self) -> Result<String> {
+        crate::validation::validate_summary_2027(self)?;
         let details = self.details.iter().enumerate().map(|(index, detail)| -> Result<String> {
             let document_type = detail.document_type.code();
             let note = matches!(document_type, "07" | "08");
@@ -1517,7 +1794,7 @@ impl Document for Summary {
                 (free_igv, "9996", "GRA", "FRE"),
             ] {
                 if code == "1000" || !amount.is_zero() {
-                    let percent = if code == "1000" { format!("<cbc:Percent>{}</cbc:Percent>", money(detail.igv_percent)) } else { String::new() };
+                    let percent = if matches!(code, "1000" | "9996") { format!("<cbc:Percent>{}</cbc:Percent>", money(detail.igv_percent)) } else { String::new() };
                     taxes.push_str(&format!("<cac:TaxTotal><cbc:TaxAmount currencyID=\"{currency}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID=\"{currency}\">{}</cbc:TaxAmount><cac:TaxCategory>{percent}<cac:TaxScheme><cbc:ID>{code}</cbc:ID><cbc:Name>{name}</cbc:Name><cbc:TaxTypeCode>{kind}</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>", money(amount), money(amount)));
                 }
             }

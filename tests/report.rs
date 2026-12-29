@@ -17,7 +17,9 @@ fn company() -> Company {
             ubigeo: Some("150101".into()),
             street: "AV. DEMO 123".into(),
             city: Some("LIMA".into()),
+            urbanization: None,
             country_subdivision: Some("LIMA".into()),
+            district: None,
             country: "PE".into(),
         }),
     }
@@ -28,6 +30,7 @@ fn client() -> Client {
         document_type: "6".into(),
         document_number: "20000000001".into(),
         name: "CLIENTE DEMO".into(),
+        commercial_name: None,
         address: None,
     }
 }
@@ -53,6 +56,7 @@ fn item() -> Item {
         isc_amount: None,
         icbper_amount: None,
         other_tax_amount: None,
+        cargo_transport: None,
     }
 }
 

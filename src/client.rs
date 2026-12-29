@@ -122,7 +122,7 @@ impl Greenter {
             .await?;
         let status = response.status();
         let body = response.text().await?;
-        interpret_bill_response(status, &body, parse_soap_response(&body)?)
+        interpret_bill_response(status, &body, read_soap_response(status, &body)?)
     }
     pub async fn send_retention(&self, document: &Retention) -> Result<BillResult> {
         let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
@@ -167,7 +167,7 @@ impl Greenter {
             .await?;
         let status = response.status();
         let body = response.text().await?;
-        interpret_ticket_response(status, &body, parse_soap_response(&body)?)
+        interpret_ticket_response(status, &body, read_soap_response(status, &body)?)
     }
     pub async fn send_reversion(&self, document: &Reversion) -> Result<TicketResult> {
         let endpoint = self.environment.other_cpe_service().ok_or_else(|| {
@@ -200,7 +200,7 @@ impl Greenter {
             .await?;
         let status = response.status();
         let body = response.text().await?;
-        interpret_status_response(status, &body, parse_soap_response(&body)?)
+        interpret_status_response(status, &body, read_soap_response(status, &body)?)
     }
     pub async fn get_status_cdr(
         &self,
@@ -229,7 +229,7 @@ impl Greenter {
             .await?;
         let status = response.status();
         let body = response.text().await?;
-        interpret_status_cdr_response(status, &body, parse_soap_response(&body)?)
+        interpret_status_cdr_response(status, &body, read_soap_response(status, &body)?)
     }
     #[cfg(feature = "blocking")]
     pub fn send_blocking<D: Document>(&self, document: &D) -> Result<BillResult> {
@@ -254,7 +254,7 @@ impl Greenter {
             .send()?;
         let status = response.status();
         let body = response.text()?;
-        interpret_bill_response(status, &body, parse_soap_response(&body)?)
+        interpret_bill_response(status, &body, read_soap_response(status, &body)?)
     }
     #[cfg(feature = "blocking")]
     pub fn send_retention_blocking(&self, document: &Retention) -> Result<BillResult> {
@@ -302,7 +302,7 @@ impl Greenter {
             .send()?;
         let status = response.status();
         let body = response.text()?;
-        interpret_ticket_response(status, &body, parse_soap_response(&body)?)
+        interpret_ticket_response(status, &body, read_soap_response(status, &body)?)
     }
     #[cfg(feature = "blocking")]
     pub fn send_reversion_blocking(&self, document: &Reversion) -> Result<TicketResult> {
@@ -338,7 +338,7 @@ impl Greenter {
             .send()?;
         let status = response.status();
         let body = response.text()?;
-        interpret_status_response(status, &body, parse_soap_response(&body)?)
+        interpret_status_response(status, &body, read_soap_response(status, &body)?)
     }
     #[cfg(feature = "blocking")]
     pub fn get_status_cdr_blocking(
@@ -367,7 +367,7 @@ impl Greenter {
             .send()?;
         let status = response.status();
         let body = response.text()?;
-        interpret_status_cdr_response(status, &body, parse_soap_response(&body)?)
+        interpret_status_cdr_response(status, &body, read_soap_response(status, &body)?)
     }
 }
 
@@ -541,6 +541,21 @@ fn interpret_status_cdr_response(
     })
 }
 
+/// SUNAT answers invalid credentials with an HTTP 401 without a SOAP envelope;
+/// it is reported as `0102` from its own error catalog.
+fn read_soap_response(status: StatusCode, body: &str) -> Result<SoapResponse> {
+    let parsed = parse_soap_response(body);
+    if status == StatusCode::UNAUTHORIZED
+        && !matches!(&parsed, Ok(response) if response.fault.is_some())
+    {
+        return Err(GreenterError::SoapFault {
+            code: "0102".into(),
+            message: "Usuario o contraseña incorrectos (HTTP 401 Unauthorized)".into(),
+        });
+    }
+    parsed
+}
+
 fn parse_soap_response(body: &str) -> Result<SoapResponse> {
     let mut reader = Reader::from_str(body);
     reader.config_mut().trim_text(true);
@@ -628,7 +643,8 @@ fn soap_envelope(
 mod tests {
     use super::{
         consult_cdr_envelope, interpret_bill_response, interpret_status_cdr_response,
-        interpret_status_response, interpret_ticket_response, parse_soap_response, zip_xml,
+        interpret_status_response, interpret_ticket_response, parse_soap_response,
+        read_soap_response, zip_xml,
     };
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use reqwest::StatusCode;
@@ -657,6 +673,22 @@ mod tests {
             result.error.as_ref().map(|error| error.message.as_str()),
             Some("Documento rechazado")
         );
+    }
+
+    #[test]
+    fn http_401_without_envelope_is_reported_as_invalid_credentials() {
+        for body in ["", "<html><body>Unauthorized</body>", "Unauthorized"] {
+            let Err(crate::GreenterError::SoapFault { code, .. }) =
+                read_soap_response(StatusCode::UNAUTHORIZED, body)
+            else {
+                panic!("expected a SOAP fault for {body:?}");
+            };
+            assert_eq!(code, "0102");
+            assert!(crate::sunat_error_description(&code).is_some());
+        }
+        let fault = "<Fault><faultcode>Client.0111</faultcode><faultstring>x</faultstring></Fault>";
+        let parsed = read_soap_response(StatusCode::UNAUTHORIZED, fault).unwrap();
+        assert_eq!(parsed.fault.unwrap().0, "Client.0111");
     }
 
     #[test]

@@ -5,11 +5,12 @@ use crate::{
     },
     error::{GreenterError, Result},
     model::{
-        Address, Agent, AllowanceCharge, Client, Company, DespatchReference, Detraccion,
-        DocumentReference, ExchangeRate, Invoice, InvoicePerception, InvoiceRetention, Item,
-        Legend, Note, NoteKind, NoteReason, Payment, PaymentInstallment, PaymentMeans, Perception,
-        PerceptionDetail, PrepaidPayment, ProductAttribute, Retention, RetentionDetail, Reversion,
-        Summary, SummaryDetail, SummaryFree, Voided, VoidedDetail,
+        Address, Agent, AllowanceCharge, CargoTransport, Client, CollaborationContract, Company,
+        ContractKind, DespatchReference, Detraccion, DocumentReference, ExchangeRate, Invoice,
+        InvoicePerception, InvoiceRetention, Item, Legend, Note, NoteKind, NoteReason, Payment,
+        PaymentInstallment, PaymentMeans, Perception, PerceptionDetail, PrepaidPayment,
+        ProductAttribute, Retention, RetentionDetail, Reversion, Summary, SummaryDetail,
+        SummaryFree, TransportLeg, TransportPoint, TransportVehicle, Voided, VoidedDetail,
     },
 };
 use jiff::civil::Date;
@@ -93,6 +94,9 @@ fn parse_sale(xml: &str, expect_receipt: bool) -> Result<Invoice> {
         delivery_address: header.delivery_address,
         incoterm: header.incoterm,
         sales_agent: header.sales_agent,
+        contract: header.contract,
+        participants: header.participants,
+        destination_address: header.destination_address,
     })
 }
 
@@ -164,6 +168,8 @@ pub fn note(xml: &str) -> Result<Note> {
         delivery_address: header.delivery_address,
         incoterm: header.incoterm,
         sales_agent: header.sales_agent,
+        contract: header.contract,
+        participants: header.participants,
     })
 }
 
@@ -474,6 +480,9 @@ fn parse_receiver_party(node: Node) -> Result<Client> {
             .or_else(|| child(node, "PartyName").and_then(|value| child_text(value, "Name")))
             .unwrap_or_default()
             .to_owned(),
+        commercial_name: child(node, "PartyName")
+            .and_then(|value| child_text(value, "Name"))
+            .map(str::to_owned),
         address: child(node, "PostalAddress").map(parse_address),
     })
 }
@@ -533,15 +542,33 @@ struct HeaderData {
     delivery_address: Option<Address>,
     incoterm: Option<String>,
     sales_agent: Option<Agent>,
+    contract: Option<CollaborationContract>,
+    participants: Vec<Client>,
+    destination_address: Option<Address>,
 }
 
 fn parse_header(root: Node) -> Result<HeaderData> {
     let supplier_node =
         child(root, "AccountingSupplierParty").ok_or_else(|| fail("missing supplier party"))?;
     let company = parse_company(supplier_node)?;
-    let client = parse_client(
-        child(root, "AccountingCustomerParty").ok_or_else(|| fail("missing customer party"))?,
-    )?;
+    let customer_node =
+        child(root, "AccountingCustomerParty").ok_or_else(|| fail("missing customer party"))?;
+    let client = parse_client(customer_node)?;
+    let customer_party = child(customer_node, "Party");
+    let participants = customer_party
+        .and_then(|node| child(node, "PartyLegalEntity"))
+        .map(|node| children(node, "ShareholderParty"))
+        .unwrap_or_default()
+        .into_iter()
+        .map(parse_client)
+        .collect::<Result<Vec<_>>>()?;
+    let destination_address = customer_party
+        .and_then(|node| child(node, "PhysicalLocation"))
+        .and_then(|node| child(node, "Address"))
+        .map(parse_delivery_address);
+    let contract = child(root, "ContractDocumentReference")
+        .map(parse_contract)
+        .transpose()?;
     let id = required_text(root, "ID", "document ID")?.to_owned();
     let issue_date = parse_date(required_text(root, "IssueDate", "issue date")?)?;
     let issue_time = child_text(root, "IssueTime").map(str::to_owned);
@@ -788,6 +815,28 @@ fn parse_header(root: Node) -> Result<HeaderData> {
         delivery_address,
         incoterm,
         sales_agent,
+        contract,
+        participants,
+        destination_address,
+    })
+}
+
+fn parse_contract(node: Node) -> Result<CollaborationContract> {
+    let kind = required_text(node, "DocumentTypeCode", "contract type")?;
+    let shareholder = child(node, "IssuerParty")
+        .and_then(|value| child(value, "PartyLegalEntity"))
+        .and_then(|value| child(value, "ShareholderParty"))
+        .ok_or_else(|| fail("contract is missing its participation percent"))?;
+    Ok(CollaborationContract {
+        kind: ContractKind::from_code(kind)
+            .ok_or_else(|| fail(format!("unknown contract type {kind}")))?,
+        number: required_text(node, "ID", "contract number")?.to_owned(),
+        description: required_text(node, "DocumentDescription", "contract description")?.to_owned(),
+        participation_percent: amount_child(
+            shareholder,
+            "PartecipationPercent",
+            "contract participation percent",
+        )?,
     })
 }
 
@@ -857,6 +906,7 @@ fn parse_client(node: Node) -> Result<Client> {
         ),
         document_number: text(identification).unwrap_or_default().to_owned(),
         name,
+        commercial_name: None,
         address: child(party, "PostalAddress").map(parse_address),
     })
 }
@@ -867,8 +917,10 @@ fn parse_address(node: Node) -> Address {
         street: child_text(node, "StreetName")
             .unwrap_or_default()
             .to_owned(),
+        urbanization: child_text(node, "CitySubdivisionName").map(str::to_owned),
         city: child_text(node, "CityName").map(str::to_owned),
         country_subdivision: child_text(node, "CountrySubentity").map(str::to_owned),
+        district: child_text(node, "District").map(str::to_owned),
         country: child(node, "Country")
             .and_then(|value| child_text(value, "IdentificationCode"))
             .unwrap_or("PE")
@@ -876,20 +928,136 @@ fn parse_address(node: Node) -> Address {
     }
 }
 
+fn address_line(node: Node) -> Option<String> {
+    child(node, "AddressLine")
+        .and_then(|value| child_text(value, "Line"))
+        .map(str::to_owned)
+}
+
 fn parse_delivery_address(node: Node) -> Address {
     Address {
-        ubigeo: child_text(node, "ID").map(str::to_owned),
-        street: child(node, "AddressLine")
-            .and_then(|value| child_text(value, "Line"))
-            .unwrap_or_default()
-            .to_owned(),
-        city: None,
-        country_subdivision: None,
-        country: child(node, "Country")
-            .and_then(|value| child_text(value, "IdentificationCode"))
-            .unwrap_or("PE")
-            .to_owned(),
+        street: address_line(node).unwrap_or_default(),
+        ..parse_address(node)
     }
+}
+
+fn parse_attribute(node: Node) -> Result<ProductAttribute> {
+    let quantity = child(node, "ValueQuantity");
+    let period = child(node, "UsabilityPeriod");
+    let period_text = |name| period.and_then(|value| child_text(value, name));
+    Ok(ProductAttribute {
+        name: required_text(node, "Name", "attribute name")?.to_owned(),
+        code: required_text(node, "NameCode", "attribute code")?.to_owned(),
+        value: child_text(node, "Value").map(str::to_owned),
+        quantity: quantity
+            .map(|value| amount(value, "attribute quantity"))
+            .transpose()?,
+        quantity_unit: quantity
+            .and_then(|value| value.attribute("unitCode"))
+            .map(str::to_owned),
+        start_date: period_text("StartDate").map(parse_date).transpose()?,
+        start_time: period_text("StartTime").map(str::to_owned),
+        end_date: period_text("EndDate").map(parse_date).transpose()?,
+        duration_days: period_text("DurationMeasure")
+            .map(|value| {
+                value
+                    .parse()
+                    .map_err(|_| fail("attribute duration must be a whole number of days"))
+            })
+            .transpose()?,
+    })
+}
+
+fn optional_amount(node: Option<Node>, name: &str) -> Result<Option<Decimal>> {
+    node.and_then(|value| child(value, name))
+        .map(|value| amount(value, name))
+        .transpose()
+}
+
+fn parse_transport_point(node: Node) -> Result<TransportPoint> {
+    Ok(TransportPoint {
+        ubigeo: required_text(node, "ID", "transport ubigeo")?.to_owned(),
+        address: address_line(node),
+    })
+}
+
+fn parse_cargo_transport(node: Node) -> Result<CargoTransport> {
+    let despatch = child(node, "Despatch");
+    let value = |id: &str| {
+        let terms = children(node, "DeliveryTerms")
+            .into_iter()
+            .find(|terms| child_text(*terms, "ID") == Some(id));
+        optional_amount(terms, "Amount")
+    };
+    Ok(CargoTransport {
+        origin: despatch
+            .and_then(|value| child(value, "DespatchAddress"))
+            .map(parse_transport_point)
+            .transpose()?,
+        destination: child(node, "DeliveryLocation")
+            .and_then(|value| child(value, "Address"))
+            .map(parse_transport_point)
+            .transpose()?,
+        trip_detail: despatch
+            .and_then(|value| child_text(value, "Instructions"))
+            .map(str::to_owned),
+        reference_value: value("01")?,
+        effective_load_value: value("02")?,
+        nominal_load_value: value("03")?,
+        legs: child(node, "Shipment")
+            .map(|value| children(value, "Consignment"))
+            .unwrap_or_default()
+            .into_iter()
+            .map(parse_transport_leg)
+            .collect::<Result<Vec<_>>>()?,
+    })
+}
+
+fn parse_transport_leg(node: Node) -> Result<TransportLeg> {
+    let event_ubigeo = |name| {
+        child(node, name)
+            .and_then(|value| child(value, "Location"))
+            .and_then(|value| child_text(value, "ID"))
+            .map(str::to_owned)
+    };
+    Ok(TransportLeg {
+        id: required_text(node, "ID", "transport leg ID")?.to_owned(),
+        origin_ubigeo: event_ubigeo("PlannedPickupTransportEvent"),
+        destination_ubigeo: event_ubigeo("PlannedDeliveryTransportEvent"),
+        description: child_text(node, "CarrierServiceInstructions").map(str::to_owned),
+        effective_load_value: optional_amount(child(node, "DeliveryTerms"), "Amount")?,
+        nominal_load_value: optional_amount(Some(node), "DeclaredForCarriageValueAmount")?,
+        vehicles: children(node, "TransportHandlingUnit")
+            .into_iter()
+            .map(parse_transport_vehicle)
+            .collect::<Result<Vec<_>>>()?,
+    })
+}
+
+fn parse_transport_vehicle(node: Node) -> Result<TransportVehicle> {
+    let equipment = child(node, "TransportEquipment");
+    let load = |id: &str| {
+        let dimension = children(node, "MeasurementDimension")
+            .into_iter()
+            .find(|value| child_text(*value, "AttributeID") == Some(id));
+        optional_amount(dimension, "Measure")
+    };
+    Ok(TransportVehicle {
+        configuration: equipment
+            .and_then(|value| child_text(value, "SizeTypeCode"))
+            .map(str::to_owned),
+        payload: load("01")?,
+        effective_load: load("02")?,
+        reference_value_per_ton: optional_amount(
+            equipment
+                .and_then(|value| child(value, "Delivery"))
+                .and_then(|value| child(value, "DeliveryTerms")),
+            "Amount",
+        )?,
+        empty_return: equipment
+            .and_then(|value| child_text(value, "ReturnabilityIndicator"))
+            .map(|value| value == "true"),
+    })
 }
 
 fn parse_item(line: Node, quantity_tag: &str) -> Result<Item> {
@@ -938,13 +1106,7 @@ fn parse_item(line: Node, quantity_tag: &str) -> Result<Item> {
     let item_node = child(line, "Item").ok_or_else(|| fail("line is missing Item"))?;
     let attributes = children(item_node, "AdditionalItemProperty")
         .into_iter()
-        .map(|value| {
-            Ok(ProductAttribute {
-                name: required_text(value, "Name", "attribute name")?.to_owned(),
-                code: required_text(value, "NameCode", "attribute code")?.to_owned(),
-                value: child_text(value, "Value").map(str::to_owned),
-            })
-        })
+        .map(parse_attribute)
         .collect::<Result<Vec<_>>>()?;
     let mut charges = Vec::new();
     let mut discounts = Vec::new();
@@ -988,6 +1150,9 @@ fn parse_item(line: Node, quantity_tag: &str) -> Result<Item> {
         isc_amount: tax_amount(&subtotals, "2000")?,
         icbper_amount: tax_amount(&subtotals, "7152")?,
         other_tax_amount: tax_amount(&subtotals, "9999")?,
+        cargo_transport: child(line, "Delivery")
+            .map(parse_cargo_transport)
+            .transpose()?,
     })
 }
 

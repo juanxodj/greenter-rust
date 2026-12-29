@@ -17,6 +17,7 @@ fn invoice() -> Invoice {
             document_type: "6".into(),
             document_number: "20000000001".into(),
             name: "CLIENTE DEMO".into(),
+            commercial_name: None,
             address: None,
         },
     )
@@ -36,6 +37,7 @@ fn invoice() -> Invoice {
         isc_amount: None,
         icbper_amount: None,
         other_tax_amount: None,
+        cargo_transport: None,
     })
     .build()
     .unwrap()

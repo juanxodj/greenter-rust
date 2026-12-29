@@ -21,6 +21,7 @@ fn client() -> Client {
         document_type: "6".into(),
         document_number: "20000000001".into(),
         name: "CLIENTE SNAPSHOT".into(),
+        commercial_name: None,
         address: None,
     }
 }
@@ -42,6 +43,7 @@ fn item() -> Item {
         isc_amount: None,
         icbper_amount: None,
         other_tax_amount: None,
+        cargo_transport: None,
     }
 }
 

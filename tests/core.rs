@@ -99,6 +99,7 @@ fn parties() -> (Company, Client) {
             document_type: "6".into(),
             document_number: "20000000001".into(),
             name: "CLIENTE DEMO".into(),
+            commercial_name: None,
             address: None,
         },
     )
@@ -119,6 +120,7 @@ fn item() -> Item {
             name: "Color".into(),
             code: "CLR".into(),
             value: Some("Azul".into()),
+            ..Default::default()
         }],
         charges: vec![AllowanceCharge {
             reason_code: "50".into(),
@@ -135,6 +137,7 @@ fn item() -> Item {
         isc_amount: None,
         icbper_amount: None,
         other_tax_amount: None,
+        cargo_transport: None,
     }
 }
 
@@ -350,7 +353,9 @@ fn generates_invoice_and_note_specific_ubl_lines() {
         ubigeo: Some("150101".into()),
         street: "AV. DESTINO 123".into(),
         city: None,
+        urbanization: None,
         country_subdivision: None,
+        district: None,
         country: "PE".into(),
     })
     .incoterm("FOB")
@@ -937,7 +942,9 @@ fn validates_advanced_documents_against_external_ubl_schemas() {
             ubigeo: Some("150101".into()),
             street: "AV. DEMO 1".into(),
             city: None,
+            urbanization: None,
             country_subdivision: None,
+            district: None,
             country: "PE".into(),
         })
         .incoterm("FOB")

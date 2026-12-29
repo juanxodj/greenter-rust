@@ -4,6 +4,18 @@ use greenter::{
 };
 use rust_decimal_macros::dec;
 
+fn address() -> greenter::Address {
+    greenter::Address {
+        ubigeo: Some("150101".into()),
+        street: "AV. DEMO 123".into(),
+        urbanization: Some("URB. DEMO".into()),
+        city: Some("LIMA".into()),
+        country_subdivision: Some("LIMA".into()),
+        district: Some("LIMA".into()),
+        country: "PE".into(),
+    }
+}
+
 fn company() -> Company {
     Company {
         ruc: "10703410001".into(),
@@ -11,7 +23,7 @@ fn company() -> Company {
         commercial_name: Some("EMISOR".into()),
         telephone: None,
         email: None,
-        address: None,
+        address: Some(address()),
     }
 }
 
@@ -20,7 +32,8 @@ fn provider() -> Client {
         document_type: "6".into(),
         document_number: "20000000001".into(),
         name: "PROVEEDOR DEMO".into(),
-        address: None,
+        commercial_name: Some("PROVEEDOR".into()),
+        address: Some(address()),
     }
 }
 
@@ -217,6 +230,11 @@ fn rejects_invalid_withholding_and_perception_documents() {
     let mut invalid = retention();
     invalid.id = "F001-1".into();
     assert!(invalid.xml().is_err());
+
+    let mut repeated = retention();
+    let payment = repeated.details[0].payments[0].clone();
+    repeated.details[0].payments.push(payment);
+    assert!(repeated.xml().is_err());
 
     let mut empty = perception();
     empty.details.clear();

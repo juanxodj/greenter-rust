@@ -29,6 +29,7 @@ fn item_for(affectation: TaxAffectation) -> Item {
         isc_amount: None,
         icbper_amount: None,
         other_tax_amount: None,
+        cargo_transport: None,
     }
 }
 
@@ -71,6 +72,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         document_type: "6".into(),
         document_number: "20000000001".into(),
         name: "CLIENTE DEMO".into(),
+        commercial_name: None,
         address: None,
     };
     let date = Timestamp::now().to_zoned_datetime(TimeZone::UTC).date();
@@ -240,6 +242,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
     for (index, (name, free)) in free_cases.into_iter().enumerate() {
         if selected != "all" && selected != name {
+            continue;
+        }
+        if name == "free05" && date >= jiff::civil::date(2027, 1, 1) {
+            println!("free05: omitido, SUNAT deshabilitó el código 05 el 01/01/2027");
             continue;
         }
         let summary = Summary {

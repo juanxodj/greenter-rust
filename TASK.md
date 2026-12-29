@@ -1,8 +1,8 @@
 # TASK — Migración Greenter PHP → Rust
 
-> **Publicación pausada:** no subir nuevas versiones a crates.io por ahora.
-> El tag `v0.8.1` no se moverá. La próxima publicación será `0.8.2` desde
-> `master` cuando el usuario lo indique; no reintentar `Publish` antes.
+> **Publicación:** `0.8.2` se publicó el 17/12/2026 y `0.9.0` se autorizó el
+> 29/12/2026. El tag `v0.8.1` no se moverá. Publicar nuevas versiones solo
+> cuando el usuario lo indique.
 
 ## Alcance funcional obligatorio
 
@@ -481,3 +481,13 @@ y una prueba en BETA.
   con client_id/secret y usuario SOL).
 - [ ] Envío del ZIP, consulta del ticket y descarga del CDR.
 - [ ] Validaciones de negocio, snapshots, XSD y pruebas en BETA.
+
+## Paridad con Greenter PHP 5.5.0 (29/12/2026)
+
+- [x] Reglas SUNAT vigentes desde el 01/01/2027 y novedades de 5.4 y 5.5; el
+  detalle está en `CHANGELOG.md` y los casos en `tests/sunat_2027.rs`.
+- [x] Validar los XML con los XSD oficiales y con las XSL de SUNAT simulando el
+  02/01/2027 (plantillas comunes recreadas, no las originales).
+- [ ] Obtener CDR `0` en BETA desde el 01/01/2027: contrato, nota de débito `13`,
+  resumen con `06`–`09` (`scripts/beta-r2.sh`) y baja `25`/`28`/`56`.
+- [ ] Percepción e IVAP (`1016`) en el resumen diario: brecha previa.

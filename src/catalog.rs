@@ -25,6 +25,12 @@ pub enum DocumentType {
     PurchaseSettlement,
     Withholding,
     Perception,
+    /// `25`: documento de atribución.
+    Attribution,
+    /// `28`: etiqueta por el pago de la TUUA.
+    AirportFeeLabel,
+    /// `56`: comprobante de pago SEAE / DAE-SEAE.
+    Seae,
     Custom(String),
 }
 
@@ -38,6 +44,9 @@ impl DocumentType {
             Self::PurchaseSettlement => "04",
             Self::Withholding => "20",
             Self::Perception => "40",
+            Self::Attribution => "25",
+            Self::AirportFeeLabel => "28",
+            Self::Seae => "56",
             Self::Custom(code) => code,
         }
     }
@@ -53,6 +62,9 @@ impl From<String> for DocumentType {
             "04" => Self::PurchaseSettlement,
             "20" => Self::Withholding,
             "40" => Self::Perception,
+            "25" => Self::Attribution,
+            "28" => Self::AirportFeeLabel,
+            "56" => Self::Seae,
             _ => Self::Custom(value),
         }
     }
@@ -482,10 +494,23 @@ impl From<AllowanceChargeReason> for String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DebitNoteReason {
+    /// `01`: intereses por mora.
     Interest,
+    /// `02`: aumento en el valor.
     ValueIncrease,
+    /// `03`: name of this code until 31/12/2026 ("Penalidades / otros conceptos").
+    ///
+    /// From 01/01/2027 code `03` only means "otros conceptos": use
+    /// [`Self::UnaffectedPenalty`] (`13`) for penalties.
     Penalty,
+    /// `03`: otros conceptos.
     Other,
+    /// `11`: ajustes de operaciones de exportación.
+    ExportAdjustment,
+    /// `12`: ajustes afectos al IVAP.
+    IvapAdjustment,
+    /// `13`: penalidades, from 01/01/2027. Only unaffected operations (rule 3507).
+    UnaffectedPenalty,
 }
 
 impl DebitNoteReason {
@@ -494,8 +519,11 @@ impl DebitNoteReason {
         Some(match code {
             "01" => Self::Interest,
             "02" => Self::ValueIncrease,
-            "03" => Self::Penalty,
-            "10" => Self::Other,
+            // `10` was emitted by previous versions of this crate.
+            "03" | "10" => Self::Other,
+            "11" => Self::ExportAdjustment,
+            "12" => Self::IvapAdjustment,
+            "13" => Self::UnaffectedPenalty,
             _ => return None,
         })
     }
@@ -504,8 +532,10 @@ impl DebitNoteReason {
         match self {
             Self::Interest => "01",
             Self::ValueIncrease => "02",
-            Self::Penalty => "03",
-            Self::Other => "10",
+            Self::Penalty | Self::Other => "03",
+            Self::ExportAdjustment => "11",
+            Self::IvapAdjustment => "12",
+            Self::UnaffectedPenalty => "13",
         }
     }
 }
@@ -564,6 +594,13 @@ mod tests {
         assert_eq!(PaymentMethod::Cash.code(), "008");
         assert_eq!(CreditNoteReason::ItemReturn.code(), "07");
         assert_eq!(DebitNoteReason::Penalty.code(), "03");
+        for code in ["01", "02", "03", "11", "12", "13"] {
+            assert_eq!(DebitNoteReason::from_code(code).unwrap().code(), code);
+        }
+        for code in ["25", "28", "56"] {
+            assert!(!matches!(DocumentType::from(code), DocumentType::Custom(_)));
+            assert_eq!(DocumentType::from(code).code(), code);
+        }
         assert_eq!(AllowanceChargeReason::GlobalDiscountBase.code(), "02");
         assert_eq!(AllowanceChargeReason::BaseCharge.code(), "49");
         assert_eq!(

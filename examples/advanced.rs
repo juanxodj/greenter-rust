@@ -24,6 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             document_type: "6".into(),
             document_number: "20000000001".into(),
             name: "CLIENTE DEMO".into(),
+            commercial_name: None,
             address: None,
         },
     )
@@ -47,6 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         isc_amount: None,
         icbper_amount: None,
         other_tax_amount: None,
+        cargo_transport: None,
     })
     .build()?;
     fs::write("/tmp/greenter-advanced.xml", document.xml()?)?;

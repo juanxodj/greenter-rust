@@ -52,6 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         document_type: "6".into(),
         document_number: "20000000001".into(),
         name: "PROVEEDOR DEMO".into(),
+        commercial_name: None,
         address: None,
     };
     let date = Timestamp::now().to_zoned_datetime(TimeZone::UTC).date();
