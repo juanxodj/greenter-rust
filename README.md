@@ -295,6 +295,48 @@ Con la feature `blocking` existen `send_retention_blocking()`,
 `send_perception_blocking()`, `send_reversion_blocking()` y
 `get_status_reversion_blocking()`.
 
+## Guía de remisión remitente
+
+Genera, valida y firma la guía `09`. **El envío todavía no está disponible**:
+SUNAT recibe las guías por una API REST que se añadirá más adelante.
+
+```rust
+use greenter::{
+    dec, DespatchItem, DespatchPoint, Driver, SenderDespatch, Shipment, TransferReason, Transport,
+    Trip, Vehicle, WeightUnit,
+};
+
+let viaje = Trip::new(
+    fecha,
+    Vehicle::new("ABC123"),
+    Driver {
+        document_type: "1".into(),
+        document_number: "44004477".into(),
+        first_name: "JUAN".into(),
+        last_name: "PEREZ".into(),
+        license: "Q44004477".into(),
+    },
+);
+let envio = Shipment::new(
+    TransferReason::Sale,
+    dec!(12.5),
+    WeightUnit::Kilogram,
+    Transport::Private(viaje),
+    DespatchPoint::new("150101", "AV. LIMA 123"),
+)
+.destination(DespatchPoint::new("150203", "AV. ITALIA 456"));
+
+let guia = SenderDespatch::builder("T001-1", fecha, "10:30:00", empresa, destinatario, envio)
+    .add_item(DespatchItem::new("PRODUCTO", dec!(2), "NIU").code("P001"))
+    .build()?;
+let firmada = greenter::sign::sign_document(&guia.xml()?, &certificado)?;
+```
+
+`Transport` tiene cuatro variantes: `Private`, `PrivateLight`, `Public` y
+`PublicLight` (vehículos de categoría M1 o L). Los motivos `08`, `09` y `19` se
+rechazan por ahora. SUNAT comprueba además sus padrones: RUC, DNI, ubigeos,
+establecimientos, placas y licencias.
+
 ## Leer XML
 
 El módulo `parse` reconstruye los modelos desde XML SUNAT, incluido XML firmado:

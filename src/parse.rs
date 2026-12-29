@@ -3,6 +3,11 @@ use crate::{
         AllowanceChargeReason, CreditNoteReason, Currency, DebitNoteReason, DocumentIdType,
         DocumentType, OperationType, PaymentMethod, TaxAffectation,
     },
+    despatch::{
+        Carrier, DespatchItem, DespatchPoint, Driver, Establishment, RelatedDocument,
+        SenderDespatch, Shipment, TransferReason, Transport, Trip, Vehicle, WeightUnit,
+        EMPTY_CONTAINERS_RETURN, EMPTY_VEHICLE_RETURN, LIGHT_VEHICLE, TRANSSHIPMENT,
+    },
     error::{GreenterError, Result},
     model::{
         Address, Agent, AllowanceCharge, CargoTransport, Client, CollaborationContract, Company,
@@ -485,6 +490,292 @@ fn parse_receiver_party(node: Node) -> Result<Client> {
             .map(str::to_owned),
         address: child(node, "PostalAddress").map(parse_address),
     })
+}
+
+/// Parses a sender's despatch advice (guía de remisión remitente, `09`).
+///
+/// Fails when the guide holds data that [`SenderDespatch`] cannot represent yet,
+/// such as containers, ports or special authorizations.
+pub fn sender_despatch(xml: &str) -> Result<SenderDespatch> {
+    let document = Document::parse(xml).map_err(|error| GreenterError::Xml(error.to_string()))?;
+    let root = document.root_element();
+    if root.tag_name().name() != "DespatchAdvice" {
+        return Err(fail("XML root is not DespatchAdvice"));
+    }
+    if required_text(root, "DespatchAdviceTypeCode", "guide type")? != "09" {
+        return Err(fail("document is not a sender's guide (09)"));
+    }
+    if required_text(root, "CustomizationID", "guide version")? != "2.0" {
+        return Err(fail("only sender's guides of version 2.0 are supported"));
+    }
+    let shipment_node = child(root, "Shipment").ok_or_else(|| fail("guide is missing Shipment"))?;
+    if let Some(node) = shipment_node.descendants().find(|node| {
+        matches!(
+            node.tag_name().name(),
+            "AgentParty"
+                | "ShipmentDocumentReference"
+                | "Package"
+                | "FirstArrivalPortLocation"
+                | "NetWeightMeasure"
+                | "Information"
+        )
+    }) {
+        return Err(fail(format!(
+            "guides with {} are not supported yet",
+            node.tag_name().name()
+        )));
+    }
+    let party = |name| child(root, name).map(parse_despatch_party).transpose();
+    let sender = party("DespatchSupplierParty")?.ok_or_else(|| fail("guide is missing sender"))?;
+    Ok(SenderDespatch {
+        id: required_text(root, "ID", "guide ID")?.to_owned(),
+        issue_date: parse_date(required_text(root, "IssueDate", "issue date")?)?,
+        issue_time: required_text(root, "IssueTime", "issue time")?.to_owned(),
+        company: Company {
+            ruc: sender.document_number,
+            name: sender.name,
+            commercial_name: None,
+            telephone: None,
+            email: None,
+            address: None,
+        },
+        recipient: party("DeliveryCustomerParty")?
+            .ok_or_else(|| fail("guide is missing recipient"))?,
+        supplier: party("SellerSupplierParty")?,
+        buyer: party("BuyerCustomerParty")?,
+        observation: child_text(root, "Note").map(str::to_owned),
+        related_documents: children(root, "AdditionalDocumentReference")
+            .into_iter()
+            .map(|node| {
+                Ok(RelatedDocument {
+                    document_type: required_text(
+                        node,
+                        "DocumentTypeCode",
+                        "related document type",
+                    )?
+                    .to_owned(),
+                    id: required_text(node, "ID", "related document ID")?.to_owned(),
+                    issuer_ruc: child(node, "IssuerParty")
+                        .and_then(|value| child(value, "PartyIdentification"))
+                        .and_then(|value| child_text(value, "ID"))
+                        .map(str::to_owned),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?,
+        shipment: parse_shipment(shipment_node)?,
+        items: children(root, "DespatchLine")
+            .into_iter()
+            .map(parse_despatch_item)
+            .collect::<Result<Vec<_>>>()?,
+    })
+}
+
+fn parse_despatch_party(node: Node) -> Result<Client> {
+    child(node, "Party")
+        .ok_or_else(|| fail("guide party is missing Party"))
+        .and_then(parse_receiver_party)
+}
+
+fn parse_shipment(node: Node) -> Result<Shipment> {
+    let reason = required_text(node, "HandlingCode", "transfer reason")?;
+    let weight =
+        child(node, "GrossWeightMeasure").ok_or_else(|| fail("guide is missing gross weight"))?;
+    let unit = weight.attribute("unitCode").unwrap_or_default();
+    let delivery = child(node, "Delivery").ok_or_else(|| fail("guide is missing Delivery"))?;
+    let origin = child(delivery, "Despatch")
+        .and_then(|value| child(value, "DespatchAddress"))
+        .ok_or_else(|| fail("guide is missing its origin"))?;
+    let indicators = children(node, "SpecialInstructions")
+        .into_iter()
+        .filter_map(text)
+        .collect::<Vec<_>>();
+    let mut shipment = Shipment::new(
+        TransferReason::from_code(reason)
+            .ok_or_else(|| fail(format!("unknown transfer reason {reason}")))?,
+        amount(weight, "gross weight")?,
+        WeightUnit::from_code(unit).ok_or_else(|| fail(format!("unknown weight unit {unit}")))?,
+        parse_transport(node, indicators.contains(&LIGHT_VEHICLE))?,
+        parse_despatch_point(origin)?,
+    );
+    shipment.reason_description = child_text(node, "HandlingInstructions").map(str::to_owned);
+    shipment.packages = child_text(node, "TotalTransportHandlingUnitQuantity")
+        .map(|value| {
+            value
+                .parse()
+                .map_err(|_| fail("number of packages must be a whole number"))
+        })
+        .transpose()?;
+    shipment.destination = child(delivery, "DeliveryAddress")
+        .map(parse_despatch_point)
+        .transpose()?;
+    shipment.scheduled_transshipment = indicators.contains(&TRANSSHIPMENT);
+    shipment.returns_empty_containers = indicators.contains(&EMPTY_CONTAINERS_RETURN);
+    shipment.returns_empty_vehicle = indicators.contains(&EMPTY_VEHICLE_RETURN);
+    Ok(shipment)
+}
+
+fn parse_transport(shipment: Node, light: bool) -> Result<Transport> {
+    let stage =
+        child(shipment, "ShipmentStage").ok_or_else(|| fail("guide is missing ShipmentStage"))?;
+    let start_date = child(stage, "TransitPeriod")
+        .and_then(|value| child_text(value, "StartDate"))
+        .map(parse_date)
+        .transpose()?;
+    let equipment = children(shipment, "TransportHandlingUnit")
+        .into_iter()
+        .find_map(|value| child(value, "TransportEquipment"));
+    let plate = equipment
+        .and_then(|value| child_text(value, "ID"))
+        .map(str::to_owned);
+    let start = || start_date.ok_or_else(|| fail("guide is missing the transfer start date"));
+    let handover = || {
+        child(stage, "LoadingTransportEvent")
+            .and_then(|value| child_text(value, "OccurrenceDate"))
+            .ok_or_else(|| fail("guide is missing the handover date"))
+            .and_then(parse_date)
+    };
+    let carrier = child(stage, "CarrierParty")
+        .map(|node| {
+            let party = parse_receiver_party(node)?;
+            let mut carrier = Carrier::new(party.document_number, party.name);
+            carrier.mtc_registration = child(node, "PartyLegalEntity")
+                .and_then(|value| child_text(value, "CompanyID"))
+                .map(str::to_owned);
+            Ok::<_, GreenterError>(carrier)
+        })
+        .transpose()?;
+    let trip = || -> Result<Option<Trip>> {
+        let Some(equipment) = equipment else {
+            return Ok(None);
+        };
+        let (mut primary, mut secondary) = (None, vec![]);
+        for node in children(stage, "DriverPerson") {
+            let driver = parse_driver(node)?;
+            if primary.is_none() && child_text(node, "JobTitle") == Some("Principal") {
+                primary = Some(driver);
+            } else {
+                secondary.push(driver);
+            }
+        }
+        let mut trip = Trip::new(
+            start()?,
+            parse_vehicle(equipment)?,
+            primary.ok_or_else(|| fail("guide is missing the main driver"))?,
+        );
+        trip.secondary_drivers = secondary;
+        trip.secondary_vehicles = children(equipment, "AttachedTransportEquipment")
+            .into_iter()
+            .map(parse_vehicle)
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Some(trip))
+    };
+    match (
+        required_text(stage, "TransportModeCode", "transport mode")?,
+        light,
+    ) {
+        ("01", true) => Ok(Transport::PublicLight {
+            handover_date: handover()?,
+            carrier,
+            plate,
+        }),
+        ("01", false) => Ok(Transport::Public {
+            handover_date: handover()?,
+            carrier: carrier.ok_or_else(|| fail("guide is missing the carrier"))?,
+            trip: trip()?,
+        }),
+        ("02", true) => Ok(Transport::PrivateLight {
+            start_date: start()?,
+            plate,
+        }),
+        ("02", false) => trip()?
+            .map(Transport::Private)
+            .ok_or_else(|| fail("guide is missing the vehicle")),
+        (other, _) => Err(fail(format!("unknown transport mode {other}"))),
+    }
+}
+
+fn parse_vehicle(node: Node) -> Result<Vehicle> {
+    let mut vehicle = Vehicle::new(required_text(node, "ID", "vehicle plate")?);
+    vehicle.circulation_card = child(node, "ApplicableTransportMeans")
+        .and_then(|value| child_text(value, "RegistrationNationalityID"))
+        .map(str::to_owned);
+    Ok(vehicle)
+}
+
+fn parse_driver(node: Node) -> Result<Driver> {
+    let id = child(node, "ID").ok_or_else(|| fail("driver is missing identification"))?;
+    Ok(Driver {
+        document_type: DocumentIdType::from(id.attribute("schemeID").unwrap_or("0").to_owned()),
+        document_number: text(id).unwrap_or_default().to_owned(),
+        first_name: required_text(node, "FirstName", "driver first name")?.to_owned(),
+        last_name: required_text(node, "FamilyName", "driver last name")?.to_owned(),
+        license: child(node, "IdentityDocumentReference")
+            .and_then(|value| child_text(value, "ID"))
+            .ok_or_else(|| fail("driver is missing license"))?
+            .to_owned(),
+    })
+}
+
+fn parse_despatch_point(node: Node) -> Result<DespatchPoint> {
+    let mut point = DespatchPoint::new(
+        required_text(node, "ID", "ubigeo")?,
+        address_line(node).unwrap_or_default(),
+    );
+    point.establishment = child(node, "AddressTypeCode")
+        .map(|value| {
+            Ok::<_, GreenterError>(Establishment {
+                ruc: value
+                    .attribute("listID")
+                    .ok_or_else(|| fail("establishment is missing its RUC"))?
+                    .to_owned(),
+                code: text(value).unwrap_or_default().to_owned(),
+            })
+        })
+        .transpose()?;
+    point.coordinates = child(node, "LocationCoordinate")
+        .map(|value| {
+            Ok::<_, GreenterError>((
+                amount_child(value, "LatitudeDegreesMeasure", "latitude")?,
+                amount_child(value, "LongitudeDegreesMeasure", "longitude")?,
+            ))
+        })
+        .transpose()?;
+    Ok(point)
+}
+
+fn parse_despatch_item(line: Node) -> Result<DespatchItem> {
+    let node = child(line, "Item").ok_or_else(|| fail("guide line is missing Item"))?;
+    let quantity =
+        child(line, "DeliveredQuantity").ok_or_else(|| fail("guide line is missing quantity"))?;
+    let mut item = DespatchItem::new(
+        required_text(node, "Description", "item description")?,
+        amount(quantity, "item quantity")?,
+        quantity.attribute("unitCode").unwrap_or_default(),
+    );
+    let identification = |name| {
+        child(node, name)
+            .and_then(|value| child_text(value, "ID"))
+            .map(str::to_owned)
+    };
+    item.code = identification("SellersItemIdentification");
+    item.gtin = identification("StandardItemIdentification");
+    item.sunat_code = child(node, "CommodityClassification")
+        .and_then(|value| child_text(value, "ItemClassificationCode"))
+        .map(str::to_owned);
+    for property in children(node, "AdditionalItemProperty") {
+        let value = child_text(property, "Value");
+        match child_text(property, "NameCode") {
+            Some("7020") => item.tariff_code = value.map(str::to_owned),
+            Some("7022") => item.normalized = value == Some("1"),
+            code => {
+                return Err(fail(format!(
+                    "item property {} is not supported yet",
+                    code.unwrap_or_default()
+                )))
+            }
+        }
+    }
+    Ok(item)
 }
 
 /// Detects the XML root and parses the corresponding document.

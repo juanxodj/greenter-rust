@@ -74,6 +74,7 @@
 pub mod catalog;
 pub mod cdr;
 pub mod client;
+pub mod despatch;
 pub mod endpoint;
 pub mod error;
 pub mod letters;
@@ -92,6 +93,10 @@ pub use catalog::{
 };
 pub use client::{
     BillResult, Greenter, GreenterBuilder, StatusCdrResult, StatusResult, TicketResult,
+};
+pub use despatch::{
+    Carrier, DespatchItem, DespatchPoint, Driver, Establishment, RelatedDocument, SenderDespatch,
+    Shipment, TransferReason, Transport, Trip, Vehicle, WeightUnit,
 };
 pub use endpoint::SunatEnvironment;
 pub use error::{GreenterError, Result};

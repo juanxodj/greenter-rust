@@ -157,7 +157,7 @@ fn validate_client(client_type: &DocumentIdType, number: &str) -> Result<()> {
 const RULES_2027: Date = jiff::civil::date(2027, 1, 1);
 
 /// SUNAT text rule: a length range, not blank and with no whitespace other than spaces.
-fn valid_text(value: &str, min: usize, max: usize) -> bool {
+pub(crate) fn valid_text(value: &str, min: usize, max: usize) -> bool {
     (min..=max).contains(&value.chars().count())
         && !value.trim().is_empty()
         && !value.chars().any(|ch| ch.is_whitespace() && ch != ' ')

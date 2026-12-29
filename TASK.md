@@ -472,15 +472,23 @@ y una prueba en BETA.
 
 ### Fase 5 — Guía de remisión electrónica (GRE) por la API REST de SUNAT
 
-- [ ] Modelo y XML UBL 2.1 `DespatchAdvice` para la **guía remitente (09)** y la
-  **guía transportista (31)**: traslado, envío, vehículos, conductores, puntos
-  de partida y llegada, y documentos relacionados.
-- [ ] Parsear `DespatchAdvice` a los modelos de GRE (`parse::despatch`) con test
-  de ida y vuelta.
-- [ ] Cliente REST de GRE con autenticación OAuth2 (obtener y renovar el token
-  con client_id/secret y usuario SOL).
-- [ ] Envío del ZIP, consulta del ticket y descarga del CDR.
-- [ ] Validaciones de negocio, snapshots, XSD y pruebas en BETA.
+Reglas de referencia: Excel "Validaciones GRE" de SUNAT del 06/11/2026.
+
+- [x] **5.1 Guía remitente (`09`) básica**: `SenderDespatch`, XML, validaciones,
+  parser, snapshot y XSD. Diez casos aceptados (código `0`) el 29/12/2026 en
+  `gre-test.nubefact.com`, servidor de pruebas de un tercero; no se ha probado
+  contra SUNAT, y no se encontró un entorno BETA oficial para la API REST.
+- [ ] **5.2 Cliente REST** (`GreClient`): token OAuth2 con renovación, envío del
+  ZIP con SHA-256, consulta del ticket y CDR, async y blocking. Añadir los 59
+  códigos de retorno propios de la GRE.
+- [ ] **5.3 Casos especiales de la `09`**: motivos `08`, `09` y `19`,
+  contenedores, puertos y aeropuertos, y autorizaciones especiales.
+- [ ] **5.4 Guía transportista (`31`)**: la plantilla de Greenter 5.5.0 no incluye
+  remitente, subcontratador ni pagador del flete; partir de las reglas de SUNAT.
+- [ ] **5.5 Representación impresa** con el QR que devuelve el CDR.
+- Fuera de alcance: guía por evento (la regla 3374 rechaza ese campo).
+- `ParsedDocument` no incluye la guía para no romper `match` exhaustivos en 0.9;
+  añadirla en la próxima versión incompatible.
 
 ## Paridad con Greenter PHP 5.5.0 (29/12/2026)
 

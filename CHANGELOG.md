@@ -2,6 +2,16 @@
 
 Todos los cambios relevantes de `greenter` se documentan en este archivo.
 
+## [Sin publicar]
+
+### Añadido
+
+- Guía de remisión remitente (`09`): modelo `SenderDespatch`, XML UBL 2.1,
+  validaciones locales y `parse::sender_despatch`. Transporte público, privado y
+  en vehículos M1/L. Aún no se envía a SUNAT desde la crate (requiere la API
+  REST) ni admite importación, exportación, mercancía extranjera, contenedores o
+  autorizaciones especiales.
+
 ## [0.9.0] - 2026-12-29
 
 Paridad con Greenter PHP 5.5.0 y las validaciones SUNAT vigentes desde el

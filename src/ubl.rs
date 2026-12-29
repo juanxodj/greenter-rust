@@ -25,7 +25,7 @@ pub trait Document {
     fn xml(&self) -> Result<String>;
 }
 
-fn e(value: &str) -> String {
+pub(crate) fn e(value: &str) -> String {
     escape(value).into_owned()
 }
 
@@ -530,13 +530,13 @@ fn payment_extras(
     format!("{means}{detraccion}{perception}{retention}")
 }
 /// Emits `<{tag}>value</{tag}>`, or nothing when the value is missing or blank.
-fn optional_tag(tag: &str, value: Option<&str>) -> String {
+pub(crate) fn optional_tag(tag: &str, value: Option<&str>) -> String {
     value
         .filter(|value| !value.trim().is_empty())
         .map(|value| format!("<{tag}>{}</{tag}>", e(value)))
         .unwrap_or_default()
 }
-fn address_line(street: Option<&str>) -> String {
+pub(crate) fn address_line(street: Option<&str>) -> String {
     let line = optional_tag("cbc:Line", street);
     if line.is_empty() {
         line
@@ -632,7 +632,7 @@ fn client_party(client: &Client, destination: Option<&Address>, participants: &[
         e(client.document_type.code()), e(&client.document_number),
         e(&client.name), e(&client.name), e(client.document_type.code()), e(&client.document_number))
 }
-fn gtin_identification(code: &str) -> String {
+pub(crate) fn gtin_identification(code: &str) -> String {
     let scheme = match code.len() {
         length @ (8 | 12 | 13 | 14) => format!(" schemeID=\"GTIN-{length}\""),
         _ => String::new(),
@@ -1368,7 +1368,7 @@ impl Document for Note {
     }
 }
 
-fn signature_reference(company: &Company) -> String {
+pub(crate) fn signature_reference(company: &Company) -> String {
     format!(
         "<cac:Signature><cbc:ID>SIGN{}</cbc:ID><cac:SignatoryParty><cac:PartyIdentification><cbc:ID>{}</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName></cac:SignatoryParty><cac:DigitalSignatureAttachment><cac:ExternalReference><cbc:URI>#CPEForgeSign</cbc:URI></cac:ExternalReference></cac:DigitalSignatureAttachment></cac:Signature>",
         e(&company.ruc),
